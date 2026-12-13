@@ -1,0 +1,44 @@
+erDiagram
+    ROLES ||--o{ USERS : "assigned to"
+    DEPARTMENTS ||--o{ STUDENT_PROFILES : "enrolled in"
+    DEPARTMENTS ||--o{ FACULTY_PROFILES : "belongs to"
+    DEPARTMENTS ||--o{ TEAMS : "department host"
+    DEPARTMENTS ||--o{ PROJECTS : "academic department"
+    
+    USERS ||--|| STUDENT_PROFILES : "has"
+    USERS ||--|| FACULTY_PROFILES : "has"
+    USERS ||--o{ TEAMS : "creates"
+    USERS ||--o{ TEAM_MEMBERS : "joins"
+    USERS ||--o{ GUIDE_ALLOCATIONS : "allocated as guide"
+    USERS ||--o{ TASKS : "assigned"
+    USERS ||--o{ MEETINGS : "conducts"
+    USERS ||--o{ FEEDBACK : "gives"
+    USERS ||--o{ REVIEW_ASSIGNMENTS : "evaluates"
+    USERS ||--o{ NOTIFICATIONS : "receives"
+    USERS ||--o{ AUDIT_LOGS : "triggers"
+
+    ACADEMIC_CYCLES ||--o{ TEAMS : "scoped to"
+    ACADEMIC_CYCLES ||--o{ PROJECTS : "active within"
+    ACADEMIC_CYCLES ||--o{ REVIEW_ROUNDS : "holds"
+
+    TEAMS ||--o{ TEAM_MEMBERS : "contains"
+    TEAMS ||--|| PROJECTS : "undertakes"
+
+    PROJECTS ||--o{ PROPOSALS : "proposes"
+    PROJECTS ||--o{ GUIDE_ALLOCATIONS : "guided by"
+    PROJECTS ||--o{ MILESTONES : "decomposes into"
+    PROJECTS ||--o{ DOCUMENTS : "owns"
+    PROJECTS ||--o{ MEETINGS : "logs"
+    PROJECTS ||--o{ FEEDBACK : "receives"
+    PROJECTS ||--o{ REVIEW_ASSIGNMENTS : "evaluated in"
+
+    MILESTONES ||--o{ TASKS : "tracks"
+    DOCUMENTS ||--o{ DOCUMENT_VERSIONS : "versions"
+    MEETINGS ||--o{ MEETING_ACTIONS : "generates"
+
+    REVIEW_ROUNDS ||--o{ EVALUATION_RUBRICS : "defines"
+    REVIEW_ROUNDS ||--o{ REVIEW_ASSIGNMENTS : "schedules"
+
+    REVIEW_ASSIGNMENTS ||--|| EVALUATIONS : "results in"
+    EVALUATIONS ||--o{ EVALUATION_SCORES : "contains"
+    EVALUATION_RUBRICS ||--o{ EVALUATION_SCORES : "scored against"
