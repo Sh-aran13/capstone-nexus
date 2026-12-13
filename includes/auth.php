@@ -60,10 +60,14 @@ class Auth {
         $throttleKey = 'login_attempts_' . md5($ip . '_' . $email);
         $attempts = $_SESSION[$throttleKey] ?? ['count' => 0, 'last_attempt' => time()];
 
-        // Rate limit: 5 attempts per 15 minutes
-        if ($attempts['count'] >= 5 && (time() - $attempts['last_attempt']) < 900) {
-            $remaining = ceil((900 - (time() - $attempts['last_attempt'])) / 60);
-            return ['success' => false, 'error' => "Too many failed attempts. Please wait {$remaining} minutes before trying again."];
+        // Rate limit: 3 attempts per 60 seconds
+        if ($attempts['count'] >= 3) {
+            $elapsed = time() - $attempts['last_attempt'];
+            if ($elapsed < 60) {
+                $remaining = 60 - $elapsed;
+                return ['success' => false, 'error' => "Too many failed attempts. Please wait {$remaining} seconds before trying again."];
+            }
+            $attempts['count'] = 0;
         }
 
         try {
@@ -83,6 +87,9 @@ class Auth {
                 $attempts['count']++;
                 $attempts['last_attempt'] = time();
                 $_SESSION[$throttleKey] = $attempts;
+                if ($attempts['count'] >= 3) {
+                    return ['success' => false, 'error' => 'Too many failed attempts. Please wait 60 seconds before trying again.'];
+                }
                 return ['success' => false, 'error' => 'Invalid email address or password.'];
             }
 

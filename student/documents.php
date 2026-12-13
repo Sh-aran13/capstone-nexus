@@ -6,6 +6,9 @@
  *
  * Mobile-first, Android-optimised UI: the revision trail is a real table on desktop
  * that turns into clean labelled cards on phones.
+ *
+ * v2: View + Delete now sit together as a split action control, and deleting opens a
+ * polished confirmation dialog (bottom sheet on phones) instead of the native confirm().
  */
 
 declare(strict_types=1);
@@ -102,10 +105,10 @@ if (isset($_GET['download_version_id']) || isset($_GET['view_version_id'])) {
 }
 
 $pageTitle = 'Document Repository';
-require_once __DIR__ . '/../includes/header.php';
 
-$error = null;
-$success = null;
+$error = $_SESSION['flash_error'] ?? null;
+$success = $_SESSION['flash_success'] ?? null;
+unset($_SESSION['flash_error'], $_SESSION['flash_success']);
 $project = null;
 $documents = [];
 $versionsByDoc = [];
@@ -305,7 +308,75 @@ try {
                     }
                 }
                 }
+            } elseif ($action === 'delete_document') {
+                if (!$isLeader) {
+                    $error = 'Authorization Denied: Only the team leader can delete documents.';
+                } else {
+                    $delVerId = (int)($_POST['version_id'] ?? 0);
+                    if ($delVerId <= 0) {
+                        $error = 'Invalid document version selected for deletion.';
+                    } else {
+                        $stmtChkVer = $pdo->prepare("
+                            SELECT dv.id, dv.document_id, dv.version_number, dv.file_path, d.title, d.current_version
+                            FROM document_versions dv
+                            JOIN documents d ON dv.document_id = d.id
+                            WHERE dv.id = :vid AND d.project_id = :pid
+                            LIMIT 1
+                        ");
+                        $stmtChkVer->execute([':vid' => $delVerId, ':pid' => $projectId]);
+                        $verRow = $stmtChkVer->fetch();
+
+                        if (!$verRow) {
+                            $error = 'Document version not found or you do not have permission to delete it.';
+                        } else {
+                            $parentDocId = (int)$verRow['document_id'];
+                            $pdo->beginTransaction();
+
+                            // Find the previous version before deleting
+                            $stmtPrev = $pdo->prepare("
+                                SELECT id, version_number
+                                FROM document_versions
+                                WHERE document_id = :did AND id != :vid
+                                ORDER BY version_number DESC
+                                LIMIT 1
+                            ");
+                            $stmtPrev->execute([':did' => $parentDocId, ':vid' => $delVerId]);
+                            $prevVer = $stmtPrev->fetch();
+
+                            $pdo->prepare("DELETE FROM document_versions WHERE id = :vid")->execute([':vid' => $delVerId]);
+
+                            if (!$prevVer) {
+                                // That was the only version: remove the whole document record
+                                $pdo->prepare("DELETE FROM documents WHERE id = :did AND project_id = :pid")
+                                    ->execute([':did' => $parentDocId, ':pid' => $projectId]);
+                            } elseif ((int)$verRow['version_number'] === (int)$verRow['current_version']) {
+                                // The current version was deleted: promote the previous one so the document stays listed
+                                $pdo->prepare("UPDATE documents SET current_version = :v, updated_at = CURRENT_TIMESTAMP WHERE id = :did AND project_id = :pid")
+                                    ->execute([':v' => (int)$prevVer['version_number'], ':did' => $parentDocId, ':pid' => $projectId]);
+                            }
+
+                            Auth::logAudit('DOCUMENT_VERSION_DELETED', 'document_versions', $delVerId, [
+                                'document_id' => $parentDocId,
+                                'version'     => $verRow['version_number'],
+                                'title'       => $verRow['title']
+                            ]);
+                            $pdo->commit();
+
+                            $fullPath = __DIR__ . '/../' . ltrim((string)$verRow['file_path'], '/\\');
+                            if (is_file($fullPath)) {
+                                @unlink($fullPath);
+                            }
+                            $success = 'Version v' . (int)$verRow['version_number'] . ' of "' . $verRow['title'] . '" was deleted.'
+                                . ($prevVer ? ' v' . (int)$prevVer['version_number'] . ' is now the current version.' : '');
+                        }
+                    }
+                }
             }
+        
+            if ($success !== null) { $_SESSION['flash_success'] = $success; }
+            if ($error !== null) { $_SESSION['flash_error'] = $error; }
+            header('Location: ' . ($_SERVER['REQUEST_URI'] ?? basename(__FILE__)));
+            exit;
         }
 
         // Fetch documents (latest version info)
@@ -349,12 +420,23 @@ try {
         @unlink($savedPath); // don't leave orphaned files after a failed transaction
     }
     error_log("Documents error: " . $e->getMessage());
-    $error = 'Database operation error. Please verify PostgreSQL connection.';
+    if ($e instanceof \PDOException && $e->getCode() === '23503') {
+        $error = 'Cannot delete this document version because it is referenced by another record (such as a final submission or review).';
+    } else {
+        $error = 'Database operation error. Please verify PostgreSQL connection.';
+    }
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        $_SESSION['flash_error'] = $error;
+        header('Location: ' . ($_SERVER['REQUEST_URI'] ?? 'documents.php'));
+        exit;
+    }
 }
 
 $e = static fn($v): string => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
 $lastUpdated = !empty($documents) ? date('M d, Y', strtotime((string)$documents[0]['updated_at'])) : '—';
+require_once __DIR__ . '/../includes/header.php';
 ?>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 
 <style>
     /* -------------------------------------------------------------
@@ -385,7 +467,7 @@ $lastUpdated = !empty($documents) ? date('M d, Y', strtotime((string)$documents[
         position: relative;
         z-index: 1;
         color: var(--doc-text-body);
-        padding-bottom: 1.5rem;
+        padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
     }
     .doc-container * { min-width: 0; }
 
@@ -531,6 +613,24 @@ $lastUpdated = !empty($documents) ? date('M d, Y', strtotime((string)$documents[
     .is-loading .btn-arrow { display: none; }
     @keyframes spin { to { transform: rotate(360deg); } }
 
+    /* ---------- Split action: View + Delete side by side ---------- */
+    .act-split { display: inline-flex; align-items: stretch; border-radius: 12px; box-shadow: var(--doc-shadow-subtle); }
+    .act-split .act-view {
+        min-height: 46px; padding: 8px 18px; border-radius: 12px 0 0 12px; border-right: none; box-shadow: none; font-size: 0.88rem;
+    }
+    .act-split .act-del {
+        width: 48px; min-height: 46px; padding: 0; flex: 0 0 auto;
+        border-radius: 0 12px 12px 0; box-shadow: none; cursor: pointer;
+        color: var(--doc-rose); background: rgba(254, 242, 242, 0.95); border: 1px solid rgba(220, 38, 38, 0.3);
+        display: inline-flex; align-items: center; justify-content: center;
+        transition: background .2s, color .2s, transform .2s, border-color .2s;
+    }
+    .act-split .act-del:active { background: var(--doc-rose); color: #fff; transform: scale(0.96); }
+    .act-split .act-view svg { color: var(--doc-primary); }
+    .act-split:only-child .act-view { border-radius: 12px; border-right: 1px solid var(--doc-border-subtle); }
+    .act-split .act-view:focus-visible, .act-split .act-del:focus-visible,
+    .btn-gradient:focus-visible, .btn-glass-subtle:focus-visible, .dl-btn:focus-visible { outline: 3px solid rgba(56, 189, 248, 0.65); outline-offset: 2px; }
+
     /* ---------- Document tiles ---------- */
     .doc-list { display: flex; flex-direction: column; gap: 20px; }
     .document-tile {
@@ -598,14 +698,74 @@ $lastUpdated = !empty($documents) ? date('M d, Y', strtotime((string)$documents[
     .noproj { text-align: center; padding: 56px 24px; }
     .noproj-icon { width: 68px; height: 68px; border-radius: 50%; background: var(--doc-orange-bg); border: 1px solid rgba(234,88,12,.22); display: flex; align-items: center; justify-content: center; margin: 0 auto 18px; color: var(--doc-primary); }
 
+    /* =============================================================
+       Delete confirmation dialog (centered on desktop, bottom sheet on phones)
+       ============================================================= */
+    .dl-backdrop {
+        position: fixed; inset: 0; z-index: 1100; display: none; align-items: center; justify-content: center; padding: 16px;
+        background: rgba(24, 24, 27, 0.55); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+    }
+    .dl-backdrop.open { display: flex; animation: dlFade .2s ease; }
+    .dl-sheet {
+        width: 100%; max-width: 440px; max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain;
+        background: #fff; border: 1px solid rgba(255, 255, 255, 0.95); border-radius: 26px; padding: 30px 26px 24px;
+        box-shadow: 0 40px 90px -20px rgba(24, 24, 27, 0.45), 0 0 0 1px rgba(228, 228, 231, 0.8);
+        text-align: center; position: relative; overflow-x: hidden;
+        animation: dlPop .3s cubic-bezier(.16, 1, .3, 1);
+    }
+    .dl-sheet::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px; background: linear-gradient(90deg, #F97316, #DC2626, #BE123C); }
+    @keyframes dlFade { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes dlPop { from { opacity: 0; transform: translateY(16px) scale(.96); } to { opacity: 1; transform: none; } }
+    @keyframes dlUp { from { transform: translateY(100%); } to { transform: none; } }
+    .dl-icon-wrap { position: relative; width: 78px; height: 78px; margin: 0 auto 16px; display: flex; align-items: center; justify-content: center; }
+    .dl-icon-wrap::before, .dl-icon-wrap::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: rgba(220, 38, 38, 0.1); }
+    .dl-icon-wrap::after { inset: 10px; background: rgba(220, 38, 38, 0.14); animation: dlPulse 2s ease-in-out infinite; }
+    @keyframes dlPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.1); } }
+    .dl-icon { position: relative; z-index: 1; width: 52px; height: 52px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; background: linear-gradient(135deg, #EF4444, #B91C1C); box-shadow: 0 8px 20px rgba(220, 38, 38, 0.4); }
+    .dl-title { font-family: var(--font-app); font-size: 1.3rem; font-weight: 800; color: var(--doc-text-heading); letter-spacing: -0.02em; margin: 0 0 8px; line-height: 1.25; }
+    .dl-lead { font-size: 0.92rem; line-height: 1.55; color: var(--doc-text-body); margin: 0 0 16px; overflow-wrap: anywhere; }
+    .dl-lead strong { color: var(--doc-text-heading); }
+    .dl-card {
+        display: flex; align-items: center; gap: 12px; text-align: left; margin-bottom: 14px; padding: 12px 14px;
+        border-radius: 14px; background: #FAFAF9; border: 1px solid var(--doc-border-subtle);
+    }
+    .dl-card-ico { flex: 0 0 auto; width: 40px; height: 40px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: var(--doc-primary); background: var(--doc-orange-bg); border: 1px solid rgba(234, 88, 12, 0.22); }
+    .dl-card-body { flex: 1 1 auto; min-width: 0; }
+    .dl-card-file { font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 0.8rem; font-weight: 700; color: var(--doc-text-heading); overflow-wrap: anywhere; line-height: 1.35; }
+    .dl-card-sub { font-size: 0.74rem; color: var(--doc-text-muted); margin-top: 2px; }
+    .dl-ver { flex: 0 0 auto; font-size: 0.74rem; font-weight: 800; padding: 5px 10px; border-radius: 100px; color: var(--doc-rose); background: rgba(220, 38, 38, 0.08); border: 1px solid rgba(220, 38, 38, 0.25); }
+    .dl-note {
+        display: flex; align-items: flex-start; gap: 10px; text-align: left; margin-bottom: 20px; padding: 12px 14px;
+        border-radius: 14px; font-size: 0.84rem; line-height: 1.5; font-weight: 500;
+        background: rgba(255, 247, 237, 0.95); border: 1px solid rgba(234, 88, 12, 0.28); color: #9A3412;
+    }
+    .dl-note svg { flex-shrink: 0; margin-top: 2px; }
+    .dl-actions { display: flex; gap: 10px; }
+    .dl-btn {
+        flex: 1; min-height: 52px; padding: 0 16px; border-radius: 14px; cursor: pointer; border: 1px solid transparent;
+        display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+        font-family: var(--font-app); font-size: 0.95rem; font-weight: 700; line-height: 1.2;
+        transition: transform .2s, box-shadow .2s, background .2s;
+    }
+    .dl-btn:active { transform: scale(0.97); }
+    .dl-btn.ghost { background: #fff; color: var(--doc-text-body); border-color: rgba(113, 113, 122, 0.4); }
+    .dl-btn.danger { color: #fff; background: linear-gradient(135deg, #EF4444, #B91C1C); box-shadow: 0 8px 20px rgba(220, 38, 38, 0.38); }
+    .dl-btn[disabled] { opacity: .8; cursor: progress; }
+    .dl-btn .spinner { display: none; }
+    .dl-btn.is-loading .spinner { display: inline-block; }
+    body.dl-lock { overflow: hidden; }
+
     /* ---------- Hover (real hover devices only) ---------- */
     @media (hover: hover) and (pointer: fine) {
         .glass-panel:hover { border-color: rgba(234, 88, 12, 0.3); box-shadow: var(--doc-shadow-hover); }
         .upload-zone-panel:hover { background: #fff; border-color: var(--doc-primary); box-shadow: 0 8px 24px rgba(234, 88, 12, 0.12); }
         .btn-gradient:hover:not([disabled]) { background: linear-gradient(135deg, #EA580C 0%, #9A3412 100%); box-shadow: 0 10px 24px rgba(234, 88, 12, 0.5); transform: translateY(-1.5px); color: #fff; }
         .btn-glass-subtle:hover { background: #fff; color: var(--doc-primary); border-color: rgba(234, 88, 12, 0.4); transform: translateY(-1px); }
+        .act-split .act-del:hover { background: var(--doc-rose); color: #fff; border-color: var(--doc-rose); transform: none; }
         .document-tile:hover { background: #fff; border-color: rgba(234, 88, 12, 0.35); transform: translateY(-2px); box-shadow: var(--doc-shadow-hover); }
         .ver-table tbody tr:hover td { background: var(--doc-orange-bg); }
+        .dl-btn.ghost:hover { background: #FAFAF9; }
+        .dl-btn.danger:hover { transform: translateY(-1px); box-shadow: 0 12px 26px rgba(220, 38, 38, 0.5); }
     }
 
     /* ---------- Tablet ---------- */
@@ -645,9 +805,15 @@ $lastUpdated = !empty($documents) ? date('M d, Y', strtotime((string)$documents[
         .tile-title { font-size: 1.05rem; }
         .tile-main { flex-basis: 100%; }
         .doc-meta { flex-direction: column; gap: 3px; }
-        .tile-actions { width: 100%; flex-direction: column; align-items: stretch; gap: 8px; }
+        .tile-actions { width: 100%; flex-direction: column; align-items: stretch; gap: 10px; }
         .tile-actions .btn-gradient, .tile-actions .btn-glass-subtle, .tile-actions details { width: 100%; }
-        .tile-actions .btn-gradient { min-height: 48px; }
+        .tile-actions .btn-gradient { min-height: 50px; }
+
+        /* View (wide) + Delete (square) side by side, full width */
+        .tile-actions .act-split { width: 100%; }
+        .tile-actions .act-split .act-view { flex: 1 1 auto; width: auto; min-height: 50px; font-size: 0.92rem; }
+        .tile-actions .act-split .act-del { width: 58px; min-height: 50px; }
+
         details.version-upload-drawer summary { width: 100%; min-height: 48px; }
         .drawer-animated-box { padding: 14px 12px; }
         .drawer-animated-box .btn-gradient { width: 100%; min-height: 48px; }
@@ -680,14 +846,27 @@ $lastUpdated = !empty($documents) ? date('M d, Y', strtotime((string)$documents[
         .ver-table .by { display: inline; margin-left: 4px; }
 
         .noproj { padding: 36px 8px; }
+
+        /* Delete dialog becomes a bottom sheet */
+        .dl-backdrop { align-items: flex-end; padding: 0; }
+        .dl-sheet {
+            max-width: 100%; border-radius: 28px 28px 0 0; border-bottom: none;
+            padding: 24px 18px calc(20px + env(safe-area-inset-bottom, 0px));
+            animation: dlUp .32s cubic-bezier(.16, 1, .3, 1);
+        }
+        .dl-sheet::after { content: ''; position: absolute; top: 10px; left: 50%; width: 42px; height: 4px; margin-left: -21px; border-radius: 4px; background: #D4D4D8; }
+        .dl-icon-wrap { margin-top: 8px; }
+        .dl-actions { flex-direction: column-reverse; }
+        .dl-btn { min-height: 54px; }
     }
 
     @media (max-width: 380px) {
         .stat-row { grid-template-columns: minmax(0, 1fr); }
+        .dl-title { font-size: 1.18rem; }
     }
 
     @media (prefers-reduced-motion: reduce) {
-        .drawer-animated-box { animation: none; }
+        .drawer-animated-box, .dl-sheet, .dl-backdrop.open, .dl-icon-wrap::after { animation: none; }
         * { transition-duration: 0.01ms !important; }
     }
 </style>
@@ -842,6 +1021,15 @@ $lastUpdated = !empty($documents) ? date('M d, Y', strtotime((string)$documents[
                             $curVer = (int)$doc['current_version'];
                             $nextVer = $curVer + 1;
 
+                            // Highest version below the current one: it becomes current if this version is deleted
+                            $prevVerNum = 0;
+                            foreach ($versions as $vv) {
+                                $vn = (int)$vv['version_number'];
+                                if ($vn < $curVer && $vn > $prevVerNum) {
+                                    $prevVerNum = $vn;
+                                }
+                            }
+
                             $catClass = match($doc['category']) {
                                 'srs' => 'cat-srs',
                                 'design_doc' => 'cat-design_doc',
@@ -868,10 +1056,26 @@ $lastUpdated = !empty($documents) ? date('M d, Y', strtotime((string)$documents[
                                 </div>
 
                                 <div class="tile-actions">
-                                    <a href="documents.php?view_version_id=<?= (int)$doc['latest_version_id'] ?>" target="_blank" rel="noopener noreferrer" class="btn-glass-subtle">
-                                        <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
-                                        <span>View</span>
-                                    </a>
+                                    <!-- View + Delete as one split control -->
+                                    <div class="act-split">
+                                        <a href="documents.php?view_version_id=<?= (int)$doc['latest_version_id'] ?>" target="_blank" rel="noopener noreferrer" class="btn-glass-subtle act-view">
+                                            <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                                            <span>View</span>
+                                        </a>
+                                        <?php if ($isLeader): ?>
+                                            <button type="button" class="btn-glass-subtle act-del js-delete-btn"
+                                                    data-version-id="<?= (int)$doc['latest_version_id'] ?>"
+                                                    data-doc-title="<?= $e($doc['title']) ?>"
+                                                    data-version="<?= $curVer ?>"
+                                                    data-filename="<?= $e($doc['original_filename']) ?>"
+                                                    data-size="<?= $e(Functions::formatBytes((int)$doc['file_size_bytes'])) ?>"
+                                                    data-prev="<?= $prevVerNum ?>"
+                                                    title="Delete v<?= $curVer ?>" aria-label="Delete version <?= $curVer ?> of <?= $e($doc['title']) ?>">
+                                                <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                                            </button>
+                                        <?php endif; ?>
+                                    </div>
+
                                     <a href="documents.php?download_version_id=<?= (int)$doc['latest_version_id'] ?>" class="btn-gradient">
                                         <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
                                         <span>Download v<?= $curVer ?></span>
@@ -972,6 +1176,50 @@ $lastUpdated = !empty($documents) ? date('M d, Y', strtotime((string)$documents[
     <?php endif; ?>
 </div>
 
+<?php if ($project && $isLeader && !empty($documents)): ?>
+<!-- Delete confirmation dialog -->
+<div class="dl-backdrop" id="delModal" role="alertdialog" aria-modal="true" aria-labelledby="delTitle" aria-describedby="delDesc">
+    <div class="dl-sheet">
+        <div class="dl-icon-wrap" aria-hidden="true">
+            <div class="dl-icon">
+                <svg width="26" height="26" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+            </div>
+        </div>
+        <h3 class="dl-title" id="delTitle">Delete this version?</h3>
+        <p class="dl-lead" id="delDesc">You're about to permanently delete a version of <strong id="delDocTitle"></strong>.</p>
+
+        <div class="dl-card">
+            <span class="dl-card-ico" aria-hidden="true">
+                <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
+            </span>
+            <div class="dl-card-body">
+                <div class="dl-card-file" id="delFile"></div>
+                <div class="dl-card-sub" id="delSize"></div>
+            </div>
+            <span class="dl-ver" id="delVer">v1</span>
+        </div>
+
+        <div class="dl-note" id="delNote">
+            <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+            <span id="delNoteText"></span>
+        </div>
+
+        <form method="POST" action="documents.php" id="delForm">
+            <?= Csrf::input() ?>
+            <input type="hidden" name="action" value="delete_document">
+            <input type="hidden" name="version_id" id="delVersionId" value="">
+            <div class="dl-actions">
+                <button type="button" class="dl-btn ghost" id="delCancel">Keep it</button>
+                <button type="submit" class="dl-btn danger" id="delConfirm">
+                    <span class="spinner" aria-hidden="true"></span>
+                    <span id="delConfirmLabel">Yes, delete</span>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+<?php endif; ?>
+
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     'use strict';
@@ -1031,6 +1279,10 @@ document.addEventListener('DOMContentLoaded', function () {
             if (btn) { btn.disabled = false; btn.classList.remove('is-loading'); }
             if (label && label.dataset.original) { label.textContent = label.dataset.original; }
         });
+        var dc = document.getElementById('delConfirm');
+        var dl = document.getElementById('delConfirmLabel');
+        if (dc) { dc.disabled = false; dc.classList.remove('is-loading'); }
+        if (dl) { dl.textContent = 'Yes, delete'; }
     }
     forms.forEach(function (f) {
         f.addEventListener('submit', function () {
@@ -1057,6 +1309,71 @@ document.addEventListener('DOMContentLoaded', function () {
             }
         });
     });
+
+    /* ---------- Delete confirmation dialog ---------- */
+    var modal = document.getElementById('delModal');
+    if (modal) {
+        var lastTrigger = null;
+        var elTitle = document.getElementById('delDocTitle');
+        var elFile = document.getElementById('delFile');
+        var elSize = document.getElementById('delSize');
+        var elVer = document.getElementById('delVer');
+        var elNote = document.getElementById('delNoteText');
+        var elId = document.getElementById('delVersionId');
+        var elForm = document.getElementById('delForm');
+        var elConfirm = document.getElementById('delConfirm');
+        var elConfirmLabel = document.getElementById('delConfirmLabel');
+        var elCancel = document.getElementById('delCancel');
+
+        function openModal(btn) {
+            lastTrigger = btn;
+            var ver = btn.getAttribute('data-version');
+            var prev = parseInt(btn.getAttribute('data-prev') || '0', 10);
+
+            elTitle.textContent = btn.getAttribute('data-doc-title');
+            elFile.textContent = btn.getAttribute('data-filename');
+            elSize.textContent = btn.getAttribute('data-size');
+            elVer.textContent = 'v' + ver;
+            elId.value = btn.getAttribute('data-version-id');
+
+            if (prev > 0) {
+                elNote.textContent = 'This cannot be undone. Version v' + prev + ' will become the current version of this document.';
+            } else {
+                elNote.textContent = 'This cannot be undone. v' + ver + ' is the only version, so the whole document will be removed from the repository.';
+            }
+
+            elConfirm.disabled = false;
+            elConfirm.classList.remove('is-loading');
+            elConfirmLabel.textContent = 'Yes, delete v' + ver;
+
+            modal.classList.add('open');
+            document.body.classList.add('dl-lock');
+            // Focus the safe option first
+            setTimeout(function () { elCancel.focus(); }, 60);
+        }
+
+        function closeModal() {
+            modal.classList.remove('open');
+            document.body.classList.remove('dl-lock');
+            if (lastTrigger) { lastTrigger.focus(); }
+        }
+
+        document.querySelectorAll('.js-delete-btn').forEach(function (btn) {
+            btn.addEventListener('click', function () { openModal(btn); });
+        });
+        elCancel.addEventListener('click', closeModal);
+        modal.addEventListener('click', function (e) { if (e.target === modal) { closeModal(); } });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && modal.classList.contains('open')) { closeModal(); }
+        });
+
+        // Loading state to prevent double-submits
+        elForm.addEventListener('submit', function () {
+            elConfirmLabel.textContent = 'Deleting…';
+            elConfirm.classList.add('is-loading');
+            setTimeout(function () { elConfirm.disabled = true; }, 0);
+        });
+    }
 });
 </script>
 

@@ -18,10 +18,10 @@ use CapstoneNexus\Security\Csrf;
 use CapstoneNexus\Security\Validator;
 
 Auth::requireRole('admin');
-require_once __DIR__ . '/../includes/header.php';
 
-$error = null;
-$success = null;
+$error = $_SESSION['flash_error'] ?? null;
+$success = $_SESSION['flash_success'] ?? null;
+unset($_SESSION['flash_error'], $_SESSION['flash_success']);
 
 try {
     $pdo = Database::getConnection();
@@ -63,7 +63,12 @@ try {
                 }
             }
         }
-    }
+    
+            if ($success !== null) { $_SESSION['flash_success'] = $success; }
+            if ($error !== null) { $_SESSION['flash_error'] = $error; }
+            header('Location: ' . ($_SERVER['REQUEST_URI'] ?? basename(__FILE__)));
+            exit;
+        }
 
     $stmtDepts = $pdo->query("
         SELECT d.id, d.code, d.name, d.head_of_department, d.created_at,
@@ -79,6 +84,7 @@ try {
     $error = 'Database operation error. Please verify PostgreSQL connection.';
     $departments = [];
 }
+require_once __DIR__ . '/../includes/header.php';
 ?>
 
 <?php if ($error): ?>

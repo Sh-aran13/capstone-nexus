@@ -8,17 +8,51 @@ declare(strict_types=1);
 
 $pageTitle = 'Supervised Projects';
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/csrf.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../config/database.php';
 
 use CapstoneNexus\Auth\Auth;
+use CapstoneNexus\Security\Csrf;
 use CapstoneNexus\Config\Database;
 use CapstoneNexus\Utils\Functions;
 
 Auth::requireRole('faculty');
-require_once __DIR__ . '/../includes/header.php';
-
 $guideId = Auth::id();
+$actionMsg = '';
+$actionErr = '';
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['final_defense_action'], $_POST['project_id'])) {
+    Csrf::enforce();
+    $pid = (int)$_POST['project_id'];
+    $act = (string)$_POST['final_defense_action'];
+
+    if ($pid > 0 && in_array($act, ['accept', 'reject'], true)) {
+        try {
+            $pdo = Database::getConnection();
+            $chk = $pdo->prepare("SELECT p.id FROM projects p JOIN guide_allocations ga ON p.id = ga.project_id WHERE p.id = :pid AND ga.faculty_id = :fid AND ga.status = 'active' LIMIT 1");
+            $chk->execute([':pid' => $pid, ':fid' => $guideId]);
+            if ($chk->fetch()) {
+                if ($act === 'accept') {
+                    $upd = $pdo->prepare("UPDATE projects SET final_submission_status = 'accepted', status = 'completed' WHERE id = :pid");
+                    $upd->execute([':pid' => $pid]);
+                    $actionMsg = 'Final defense accepted. Project status is now Completed.';
+                } else {
+                    $upd = $pdo->prepare("UPDATE projects SET final_submission_status = 'rejected' WHERE id = :pid");
+                    $upd->execute([':pid' => $pid]);
+                    $actionMsg = 'Final defense rejected. The team has been notified to revise.';
+                }
+            } else {
+                $actionErr = 'You are not authorized to update this project.';
+            }
+        } catch (\Throwable $e) {
+            error_log("Faculty final defense action error: " . $e->getMessage());
+            $actionErr = 'Database error while updating final defense status.';
+        }
+    }
+}
+
+require_once __DIR__ . '/../includes/header.php';
 $projects = [];
 
 try {
@@ -177,6 +211,11 @@ try {
                             <span class="badge <?= $health['badge'] ?>"><?= $health['status'] ?></span>
                             <span class="badge badge-secondary"><?= ucfirst(str_replace('_', ' ', $pr['allocation_type'])) ?></span>
                             <span class="badge badge-secondary" style="background:rgba(2,132,199,0.08);color:var(--primary);"><?= (int)$pr['document_count'] ?> Docs</span>
+                            <?php
+                                $fss = $pr['final_submission_status'] ?? 'not_submitted';
+                                $fssBadge = $fss === 'accepted' ? 'badge-success' : ($fss === 'submitted' ? 'badge-warning' : ($fss === 'rejected' ? 'badge-danger' : 'badge-secondary'));
+                            ?>
+                            <span class="badge <?= $fssBadge ?>">Final Defense: <?= ucfirst(str_replace('_', ' ', $fss)) ?></span>
                         </div>
                         <h3 style="font-size:1.2rem; color:var(--text-heading); font-weight:800; margin:0;"><?= htmlspecialchars($pr['title']) ?></h3>
                         <div style="font-size:0.84rem; color:var(--text-muted); margin-top:4px;">
@@ -184,10 +223,19 @@ try {
                         </div>
                     </div>
 
-                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
                         <a href="milestones.php?project_id=<?= $pr['id'] ?>" class="btn btn-primary btn-sm">Milestones (<?= $pr['milestone_count'] ?>)</a>
                         <a href="feedback.php?project_id=<?= $pr['id'] ?>" class="btn btn-secondary btn-sm">Provide Feedback</a>
                         <a href="meetings.php?project_id=<?= $pr['id'] ?>" class="btn btn-secondary btn-sm">Log Meeting</a>
+                        <a href="documents.php?project_id=<?= $pr['id'] ?>" class="btn btn-secondary btn-sm">Verify Docs</a>
+                        <?php if (($pr['final_submission_status'] ?? '') === 'submitted'): ?>
+                            <form method="POST" action="projects.php" style="display:inline-flex; gap:6px; margin:0;">
+                                <?= Csrf::input() ?>
+                                <input type="hidden" name="project_id" value="<?= (int)$pr['id'] ?>">
+                                <button type="submit" name="final_defense_action" value="accept" class="btn btn-success btn-sm" onclick="return confirm('Accept final defense and mark this project as Completed?');">Accept Final Defense</button>
+                                <button type="submit" name="final_defense_action" value="reject" class="btn btn-danger btn-sm" onclick="return confirm('Reject final defense submission?');">Reject</button>
+                            </form>
+                        <?php endif; ?>
                     </div>
                 </div>
 

@@ -19,10 +19,10 @@ use CapstoneNexus\Security\Csrf;
 use CapstoneNexus\Notifications\NotificationManager;
 
 Auth::requireRole('coordinator');
-require_once __DIR__ . '/../includes/header.php';
 
-$error = null;
-$success = null;
+$error = $_SESSION['flash_error'] ?? null;
+$success = $_SESSION['flash_success'] ?? null;
+unset($_SESSION['flash_error'], $_SESSION['flash_success']);
 
 try {
     $pdo = Database::getConnection();
@@ -115,7 +115,12 @@ try {
                 }
             }
         }
-    }
+    
+            if ($success !== null) { $_SESSION['flash_success'] = $success; }
+            if ($error !== null) { $_SESSION['flash_error'] = $error; }
+            header('Location: ' . ($_SERVER['REQUEST_URI'] ?? basename(__FILE__)));
+            exit;
+        }
 
     // Projects list with guide status
     $stmtProjects = $pdo->query("
@@ -151,6 +156,7 @@ try {
     $projects = [];
     $facultyList = [];
 }
+require_once __DIR__ . '/../includes/header.php';
 ?>
 
 <?php if ($error): ?>

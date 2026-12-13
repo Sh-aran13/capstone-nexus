@@ -27,11 +27,11 @@ use CapstoneNexus\Security\Csrf;
 use CapstoneNexus\Notifications\NotificationManager;
 
 Auth::requireRole('student');
-require_once __DIR__ . '/../includes/header.php';
 
 $studentId = Auth::id();
-$error = null;
-$success = null;
+$error = $_SESSION['flash_error'] ?? null;
+$success = $_SESSION['flash_success'] ?? null;
+unset($_SESSION['flash_error'], $_SESSION['flash_success']);
 $project = null;
 $uploadedCategories = [];
 
@@ -107,6 +107,11 @@ try {
                 $stmtPrj->execute([':sid' => $studentId]);
                 $project = $stmtPrj->fetch();
             }
+        
+            if ($success !== null) { $_SESSION['flash_success'] = $success; }
+            if ($error !== null) { $_SESSION['flash_error'] = $error; }
+            header('Location: ' . ($_SERVER['REQUEST_URI'] ?? basename(__FILE__)));
+            exit;
         }
     }
 
@@ -156,6 +161,7 @@ $checklist = [
     ['ok' => $hasCode,   'title' => 'Source Code Archive (.ZIP)', 'desc' => 'Complete runnable project codebase, schema migrations, and documentation.',  'cta' => 'Upload Source ZIP', 'icon' => 'M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4'],
     ['ok' => $hasThesis, 'title' => 'Final Thesis & Report',      'desc' => 'Comprehensive project report, testing benchmarks, and faculty certificates.', 'cta' => 'Upload Thesis PDF', 'icon' => 'M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253'],
 ];
+require_once __DIR__ . '/../includes/header.php';
 ?>
 
 <style>

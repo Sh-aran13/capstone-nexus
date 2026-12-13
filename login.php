@@ -724,6 +724,25 @@ function h(string $s): string { return htmlspecialchars($s, ENT_QUOTES, 'UTF-8')
         });
     }
 
+    /* ---------- Lockout countdown timer ---------- */
+    var alertEl = document.querySelector('.alert-error');
+    if (alertEl) {
+        var alertSpan = alertEl.querySelector('span');
+        var lockMatch = alertSpan && alertSpan.textContent.match(/Too many failed attempts\. Please wait (\d+) seconds before trying again\./);
+        if (lockMatch) {
+            var remaining = parseInt(lockMatch[1], 10);
+            var lockTimer = setInterval(function () {
+                remaining -= 1;
+                if (remaining <= 0) {
+                    clearInterval(lockTimer);
+                    alertEl.remove();
+                } else {
+                    alertSpan.textContent = 'Too many failed attempts. Please wait ' + remaining + ' seconds before trying again.';
+                }
+            }, 1000);
+        }
+    }
+
     /* ---------- Query-param toasts ---------- */
     document.addEventListener('DOMContentLoaded', function () {
         var params = new URLSearchParams(window.location.search);

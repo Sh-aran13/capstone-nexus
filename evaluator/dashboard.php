@@ -420,7 +420,12 @@ $todayStr = date('Y-m-d');
                                 </td>
                                 <td class="c-detail" data-label="Venue">
                                     <?php if (!empty($r['venue'])): ?>
-                                        <span><?= htmlspecialchars($r['venue']) ?></span>
+                                        <?php $venue = trim($r['venue']); ?>
+                                        <?php if (preg_match('/^https?:\/\//i', $venue)): ?>
+                                            <a href="<?= htmlspecialchars($venue) ?>" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:underline;"><?= htmlspecialchars($venue) ?></a>
+                                        <?php else: ?>
+                                            <span><?= htmlspecialchars($r['venue']) ?></span>
+                                        <?php endif; ?>
                                     <?php else: ?>
                                         <span class="ev-tbd">TBD</span>
                                     <?php endif; ?>

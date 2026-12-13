@@ -59,6 +59,19 @@ class Functions {
     public static function calculateProjectHealth(int $projectId): array {
         try {
             $pdo = Database::getConnection();
+
+            $stmtProj = $pdo->prepare("SELECT final_submission_status FROM projects WHERE id = :project_id LIMIT 1");
+            $stmtProj->execute([':project_id' => $projectId]);
+            $proj = $stmtProj->fetch();
+            if ($proj && ($proj['final_submission_status'] ?? '') === 'accepted') {
+                return [
+                    'status' => 'Completed',
+                    'badge'  => 'badge-success',
+                    'color'  => '#10b981',
+                    'reason' => 'Final defense submission has been accepted.'
+                ];
+            }
+
             // Fetch milestones count and overdue count
             $stmt = $pdo->prepare("
                 SELECT 

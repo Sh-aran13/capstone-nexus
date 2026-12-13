@@ -24,22 +24,23 @@ use CapstoneNexus\Config\Database;
 use CapstoneNexus\Security\Csrf;
 
 Auth::requireRole('student');
-require_once __DIR__ . '/../includes/header.php';
 
 $studentId = Auth::id();
 $project = null;
 $meetings = [];
 $actionItems = [];
 $feedbackList = [];
-$error = null;
-$success = null;
+$error = $_SESSION['flash_error'] ?? null;
+$success = $_SESSION['flash_success'] ?? null;
+unset($_SESSION['flash_error'], $_SESSION['flash_success']);
 
 try {
     $pdo = Database::getConnection();
 
     // Fetch student project
+    $isLeader = false;
     $stmtPrj = $pdo->prepare("
-        SELECT p.id, p.project_code, p.title
+        SELECT p.id, p.project_code, p.title, tm.role_in_team
         FROM team_members tm
         JOIN teams t ON tm.team_id = t.id
         JOIN projects p ON t.id = p.team_id
@@ -51,23 +52,37 @@ try {
 
     if ($project) {
         $projectId = (int)$project['id'];
+        $isLeader = ($project['role_in_team'] ?? '') === 'leader';
 
-        // Handle Action Item Status Update
+        // Handle Action Item Status Update (Team Leader only)
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             Csrf::enforce();
-            $actionId = (int)($_POST['action_id'] ?? 0);
-            $newStatus = ($_POST['status'] ?? '') === 'completed' ? 'completed' : 'open';
+            if (!$isLeader) {
+                $error = 'Only the team leader can mark action items as done or re-open them.';
+            } else {
+                $actionId = (int)($_POST['action_id'] ?? 0);
+                $newStatus = ($_POST['status'] ?? '') === 'completed' ? 'completed' : 'open';
 
-            $stmtUpdAct = $pdo->prepare("
-                UPDATE meeting_actions 
-                SET status = :status
-                WHERE id = :id AND meeting_id IN (SELECT id FROM meetings WHERE project_id = :pid)
-            ");
-            $stmtUpdAct->execute([':status' => $newStatus, ':id' => $actionId, ':pid' => $projectId]);
+                $stmtUpdAct = $pdo->prepare("
+                    UPDATE meeting_actions 
+                    SET status = :status
+                    WHERE id = :id AND meeting_id IN (SELECT id FROM meetings WHERE project_id = :pid)
+                ");
+                $stmtUpdAct->execute([':status' => $newStatus, ':id' => $actionId, ':pid' => $projectId]);
 
-            if ($stmtUpdAct->rowCount() > 0) {
-                $success = $newStatus === 'completed' ? 'Action item marked as done.' : 'Action item re-opened.';
+                if ($stmtUpdAct->rowCount() > 0) {
+                    $success = $newStatus === 'completed' ? 'Action item marked as done.' : 'Action item re-opened.';
+                }
             }
+
+            if ($success !== null) {
+                $_SESSION['flash_success'] = $success;
+            }
+            if ($error !== null) {
+                $_SESSION['flash_error'] = $error;
+            }
+            header('Location: ' . ($_SERVER['REQUEST_URI'] ?? 'meetings.php'));
+            exit;
         }
 
         // Fetch Meetings
@@ -121,12 +136,19 @@ try {
 } catch (\Throwable $e) {
     error_log("Student meetings error: " . $e->getMessage());
     $error = 'Service unavailable: Unable to load meetings right now. Please try again.';
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        $_SESSION['flash_error'] = $error;
+        header('Location: ' . ($_SERVER['REQUEST_URI'] ?? 'meetings.php'));
+        exit;
+    }
 }
 
 // Derived values
 $actionTotal = count($actionItems);
 $actionDone = count(array_filter($actionItems, static fn($a): bool => ($a['status'] ?? '') === 'completed'));
 $actionPct = $actionTotal > 0 ? (int)round(($actionDone / $actionTotal) * 100) : 0;
+
+require_once __DIR__ . '/../includes/header.php';
 ?>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f0f9ff">
@@ -643,20 +665,26 @@ $actionPct = $actionTotal > 0 ? (int)round(($actionDone / $actionTotal) * 100) :
                                     </div>
                                 </div>
 
-                                <form method="POST" action="meetings.php" class="action-form">
-                                    <?= Csrf::input() ?>
-                                    <input type="hidden" name="action_id" value="<?= (int)$act['id'] ?>">
-                                    <input type="hidden" name="status" value="<?= $isDone ? 'open' : 'completed' ?>">
-                                    <button type="submit" class="btn-toggle-action <?= $isDone ? 'btn-toggle-reopen' : 'btn-toggle-done' ?>">
-                                        <?php if ($isDone): ?>
-                                            <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-                                            <span>Re-open</span>
-                                        <?php else: ?>
-                                            <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
-                                            <span>Mark Done</span>
-                                        <?php endif; ?>
-                                    </button>
-                                </form>
+                                <?php if ($isLeader): ?>
+                                    <form method="POST" action="meetings.php" class="action-form">
+                                        <?= Csrf::input() ?>
+                                        <input type="hidden" name="action_id" value="<?= (int)$act['id'] ?>">
+                                        <input type="hidden" name="status" value="<?= $isDone ? 'open' : 'completed' ?>">
+                                        <button type="submit" class="btn-toggle-action <?= $isDone ? 'btn-toggle-reopen' : 'btn-toggle-done' ?>">
+                                            <?php if ($isDone): ?>
+                                                <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                                                <span>Re-open</span>
+                                            <?php else: ?>
+                                                <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
+                                                <span>Mark Done</span>
+                                            <?php endif; ?>
+                                        </button>
+                                    </form>
+                                <?php else: ?>
+                                    <span class="status-badge <?= $isDone ? 'status-approved' : 'status-neutral' ?>">
+                                        <?= $isDone ? 'Done' : 'Open' ?>
+                                    </span>
+                                <?php endif; ?>
                             </div>
                         <?php endforeach; ?>
                     <?php endif; ?>
