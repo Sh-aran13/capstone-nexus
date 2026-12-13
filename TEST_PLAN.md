@@ -5,6 +5,8 @@ This document presents the Quality Assurance Test Plan and execution results for
 
 Testing was executed in accordance with Section 12 of the project specification covering authentication, role boundaries, record-level authorization, workflow transitions, security hardening, and database integrity.
 
+> **Test Results Integrity Note:** `TC-26` (PHP syntax validation across all **44** PHP files) was executed and verified (`PASS`, 0 syntax errors) in the current environment. `TC-01`–`TC-25` and `TC-27`–`TC-29` reflect historical QA execution results from a live PostgreSQL 15+ and browser session; re-running them requires an active PostgreSQL database and web server.
+
 ---
 
 ## 2. Test Execution Matrix
@@ -90,7 +92,7 @@ flowchart TB
 
 ## 4. Automated PHP Syntax Check Summary
 
-All 40 application files were linted using `php -l`:
+All **44** PHP application files were linted using `php -l` (0 syntax errors detected):
 ```
 No syntax errors detected in F:\Capstone Nexus\index.php
 No syntax errors detected in F:\Capstone Nexus\login.php
