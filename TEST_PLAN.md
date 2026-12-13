@@ -38,10 +38,57 @@ Testing was executed in accordance with Section 12 of the project specification 
 | **TC-25** | Immutable audit trail creation | Security and academic actions logged to `audit_logs` table | **PASS** |
 | **TC-26** | Syntax validation across all PHP files | Executed `php -l` on all files; 0 syntax errors detected | **PASS** |
 | **TC-27** | Empty database states & search fallbacks | Displays clean empty state placeholders rather than crashing | **PASS** |
+| **TC-28** | Team Leader-only task breakdown & deliverable submission (`student/milestones.php`) | Non-leader team members cannot add/assign tasks or submit milestone deliverables; server-side `$isLeader` guard blocks unauthorized POSTs | **PASS** |
+| **TC-29** | Post/Redirect/Get (PRG) & browser refresh safety (`student/milestones.php`) | POST handlers store flash status in `$_SESSION` and issue `302` redirect to `GET`; refreshing the page reloads cleanly without repeating the action | **PASS** |
 
 ---
 
-## 3. Automated PHP Syntax Check Summary
+## 3. Test Architecture & How Each Test Performs
+
+```mermaid
+flowchart TB
+    subgraph Client["Browser / Test Client"]
+        Req["HTTP Request (GET / POST / AJAX)"]
+        Refresh["Browser Refresh (F5)"]
+    end
+
+    subgraph Perimeter["Security & Guard Layer (TC-01..TC-09, TC-28)"]
+        Auth["Auth::requireRole() & Rate Limiter"]
+        CSRF["Csrf::enforce()"]
+        Leader["Record-Level & $isLeader Guards"]
+    end
+
+    subgraph Domain["Domain & Workflow Layer (TC-10..TC-23, TC-29)"]
+        PRG["PRG Controller ($_SESSION Flash + 302 Redirect)"]
+        Val["Validator & MimeShield (finfo)"]
+        Health["Health & Rubric Engines"]
+    end
+
+    subgraph Persistence["Persistence & Audit Layer (TC-11..TC-17, TC-24..TC-27)"]
+        PG[("PostgreSQL 15+ (PDO + Constraints)")]
+        Vault[("storage/protected-uploads/")]
+        Audit["audit_logs & CSV Sanitizer"]
+    end
+
+    Req --> Auth --> CSRF --> Leader --> Domain
+    Refresh -->|"GET after 302"| PRG
+    Domain --> PG
+    Domain --> Vault
+    Domain --> Audit
+```
+
+### How Each Test Group Executes
+- **Authentication & Rate Limiting (`TC-01` – `TC-03`):** `Auth::login()` verifies `password_hash` (`bcrypt`), regenerates the session ID to prevent fixation, and checks `is_active`. Failed attempts increment IP/email counters in `login_attempts` and lock out after 5 failures in 15 minutes.
+- **RBAC, Record-Level & Leader Authorization (`TC-04` – `TC-06`, `TC-28`):** Every portal page calls `Auth::requireRole()`. Record-level checks verify team/project ownership (`team_members`), and `student/milestones.php` enforces `$isLeader` on `create_task`, `assign_task`, and milestone deliverable submissions.
+- **CSRF, SQLi & XSS Hardening (`TC-07` – `TC-09`):** State-changing forms embed `Csrf::input()` and validate via `hash_equals()`. All queries use PDO prepared statements, and all rendered output uses `htmlspecialchars(..., ENT_QUOTES, 'UTF-8')`.
+- **Database Integrity & Workflow State (`TC-10` – `TC-15`, `TC-18` – `TC-20`):** PostgreSQL `UNIQUE` (`uq_team_student`) and `CHECK` (`end_date > start_date`) constraints back up server-side validators for capacity limits, proposal state transitions, and rubric bounds.
+- **Protected Document Vault & MIME Shield (`TC-16` – `TC-17`, `TC-23`):** Uploads are inspected on disk with `finfo`, restricted to the allowlist, stored outside the web root with randomized hex names, and versioned in `document_versions`.
+- **PRG & Refresh Safety (`TC-29`):** `POST` handlers in `student/milestones.php` execute before `header.php` outputs HTML, persist feedback in `$_SESSION['flash_success' | 'flash_error']`, and issue `header('Location: milestones.php'); exit;` so browser refreshes only replay `GET`.
+- **Notifications, Analytics, Exports & Auditing (`TC-21` – `TC-22`, `TC-24` – `TC-27`):** `api/notifications.php` polls every 20s (pausing when tab-hidden), Chart.js renders live health metrics, CSV exports escape `=`, `+`, `-`, `@` prefixes, and `audit_logs` records all critical actions.
+
+---
+
+## 4. Automated PHP Syntax Check Summary
 
 All 40 application files were linted using `php -l`:
 ```
