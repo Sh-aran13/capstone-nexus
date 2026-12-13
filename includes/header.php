@@ -164,7 +164,7 @@ $greeting = $hour < 12 ? 'Good morning' : ($hour < 17 ? 'Good afternoon' : 'Good
             --orange-hover: #C2410C;
             --orange-light: #FDBA74;
             --orange-bg: #FFF7ED;
-            --page-bg: #F5F3F0;
+            --page-bg: #F4F1ED;
             --card-bg: #FFFFFF;
             --text-primary: #27272A;
             --text-secondary: #71717A;
@@ -203,6 +203,20 @@ $greeting = $hour < 12 ? 'Good morning' : ($hour < 17 ? 'Good afternoon' : 'Good
             --warning-bg: #FEF3C7;
             --danger: var(--error);
             --danger-bg: #FEE2E2;
+
+            /* Standardized Design Token Aliases */
+            --color-background: var(--page-bg);
+            --color-sidebar: var(--charcoal-primary);
+            --color-primary: var(--orange-primary);
+            --color-primary-hover: var(--orange-hover);
+            --color-card: var(--card-bg);
+            --color-text: var(--text-primary);
+            --color-text-muted: var(--text-secondary);
+            --color-border: var(--border-color);
+            --color-success: var(--success);
+            --color-warning: var(--warning);
+            --color-danger: var(--error);
+            --color-info: var(--info);
             --info-bg: #DBEAFE;
 
             --radius-sm: 8px;
