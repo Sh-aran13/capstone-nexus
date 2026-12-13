@@ -420,11 +420,16 @@ $todayStr = date('Y-m-d');
                                 </td>
                                 <td class="c-detail" data-label="Venue">
                                     <?php if (!empty($r['venue'])): ?>
-                                        <?php $venue = trim($r['venue']); ?>
-                                        <?php if (preg_match('/^https?:\/\//i', $venue)): ?>
-                                            <a href="<?= htmlspecialchars($venue) ?>" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:underline;"><?= htmlspecialchars($venue) ?></a>
+                                        <?php
+                                            $venue = trim((string)$r['venue']);
+                                            $isUrl = preg_match('/^https?:\/\//i', $venue) === 1
+                                                || (preg_match('/^[a-z0-9.-]+\.[a-z]{2,}(\/\S*)?$/i', $venue) === 1 && !str_contains($venue, ' '));
+                                        ?>
+                                        <?php if ($isUrl): ?>
+                                            <?php $href = preg_match('/^https?:\/\//i', $venue) ? $venue : 'https://' . $venue; ?>
+                                            <a href="<?= htmlspecialchars($href, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener noreferrer" style="color:var(--orange-primary);text-decoration:underline;"><?= htmlspecialchars($venue, ENT_QUOTES, 'UTF-8') ?></a>
                                         <?php else: ?>
-                                            <span><?= htmlspecialchars($r['venue']) ?></span>
+                                            <span><?= htmlspecialchars($venue, ENT_QUOTES, 'UTF-8') ?></span>
                                         <?php endif; ?>
                                     <?php else: ?>
                                         <span class="ev-tbd">TBD</span>

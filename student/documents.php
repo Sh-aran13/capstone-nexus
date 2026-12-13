@@ -87,13 +87,41 @@ if (isset($_GET['download_version_id']) || isset($_GET['view_version_id'])) {
     }
 
     // Safe download/inline-view headers (filename sanitised to prevent header injection)
-    $safeName = preg_replace('/[^A-Za-z0-9._\- ]+/', '_', basename((string)$version['original_filename'])) ?: 'download';
+    $origName = basename((string)$version['original_filename']);
+    $safeName = preg_replace('/[^A-Za-z0-9._\- ]+/', '_', $origName) ?: 'download';
     $disposition = $isInlineView ? 'inline' : 'attachment';
+    $mimeType = (string)($version['mime_type'] ?? '');
+    if ($mimeType === '' || $mimeType === 'application/octet-stream') {
+        $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
+        $extMap = [
+            'pdf'  => 'application/pdf',
+            'png'  => 'image/png',
+            'jpg'  => 'image/jpeg',
+            'jpeg' => 'image/jpeg',
+            'gif'  => 'image/gif',
+            'webp' => 'image/webp',
+            'svg'  => 'image/svg+xml',
+            'txt'  => 'text/plain; charset=UTF-8',
+            'csv'  => 'text/csv; charset=UTF-8',
+            'md'   => 'text/plain; charset=UTF-8',
+        ];
+        if (isset($extMap[$ext])) {
+            $mimeType = $extMap[$ext];
+        } elseif (function_exists('mime_content_type')) {
+            $detected = @mime_content_type($filePath);
+            if ($detected && $detected !== 'application/octet-stream') {
+                $mimeType = $detected;
+            }
+        }
+    }
+    if ($mimeType === '') {
+        $mimeType = 'application/octet-stream';
+    }
     if (!$isInlineView) {
         header('Content-Description: File Transfer');
     }
-    header('Content-Type: ' . ($version['mime_type'] ?: 'application/octet-stream'));
-    header('Content-Disposition: ' . $disposition . '; filename="' . $safeName . '"; filename*=UTF-8\'\'' . rawurlencode(basename((string)$version['original_filename'])));
+    header('Content-Type: ' . $mimeType);
+    header('Content-Disposition: ' . $disposition . '; filename="' . $safeName . '"; filename*=UTF-8\'\'' . rawurlencode($origName));
     header('X-Content-Type-Options: nosniff');
     header('Expires: 0');
     header('Cache-Control: must-revalidate');
