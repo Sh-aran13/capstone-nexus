@@ -1,10 +1,32 @@
+# Environment & Local Configuration
 .env
 .env.local
+.env.*.local
+
+# Protected Uploads & Logs (preserve directory structure)
 storage/protected-uploads/*
 !storage/protected-uploads/.gitkeep
 storage/logs/*
 !storage/logs/.gitkeep
+
+# Dependencies
 vendor/
+
+# Cache, Sessions & Temporary Files
 *.log
+*.cache
+tmp/
+sessions/
+*.tmp
+
+# IDE & Editor Artifacts
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS Artifacts
 .DS_Store
 Thumbs.db
+desktop.ini

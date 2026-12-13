@@ -128,11 +128,11 @@ flowchart LR
 
 | Role | Portal Directory | Core Capabilities & Governance Rules |
 |---|---|---|
-| **Administrator** | [`admin/`](file:///f:/Capstone%20Nexus/admin/dashboard.php) | Manage users & account status, configure departments & HODs, manage academic cycles (single active cycle enforcement, team size bounds), inspect immutable `audit_logs`. |
-| **Project Coordinator** | [`coordinator/`](file:///f:/Capstone%20Nexus/coordinator/dashboard.php) | Review/approve/reject/request-revisions on proposals, allocate faculty guides with mentorship workload caps, configure review rounds & rubrics, export formula-safe CSV reports. |
-| **Faculty Guide** | [`faculty/`](file:///f:/Capstone%20Nexus/faculty/dashboard.php) | Define weighted milestones, approve/reject student milestone submissions, schedule supervision meetings & log MoM/action items, publish categorized feedback & critical blockers, inspect team documents. |
-| **Student (Leader & Member)** | [`student/`](file:///f:/Capstone%20Nexus/student/dashboard.php) | Create teams & invite peers by roll number, submit/revise proposals, manage milestone task boards (`todo`, `in_progress`, `review`, `done`), upload versioned documents, track meeting actions, submit final defense package. *Note: Team Leaders govern task creation/assignment and milestone deliverable submissions.* |
-| **Project Evaluator** | [`evaluator/`](file:///f:/Capstone%20Nexus/evaluator/dashboard.php) | View assigned oral review schedules & project abstracts, submit rubric-bounded scores & jury recommendations, review historical evaluations. |
+| **Administrator** | [`admin/`](admin/dashboard.php) | Manage users & account status, configure departments & HODs, manage academic cycles (single active cycle enforcement, team size bounds), inspect immutable `audit_logs`. |
+| **Project Coordinator** | [`coordinator/`](coordinator/dashboard.php) | Review/approve/reject/request-revisions on proposals, allocate faculty guides with mentorship workload caps, configure review rounds & rubrics, export formula-safe CSV reports. |
+| **Faculty Guide** | [`faculty/`](faculty/dashboard.php) | Define weighted milestones, approve/reject student milestone submissions, schedule supervision meetings & log MoM/action items, publish categorized feedback & critical blockers, inspect team documents. |
+| **Student (Leader & Member)** | [`student/`](student/dashboard.php) | Create teams & invite peers by roll number, submit/revise proposals, manage milestone task boards (`todo`, `in_progress`, `review`, `done`), upload versioned documents, track meeting actions, submit final defense package. *Note: Team Leaders govern task creation/assignment and milestone deliverable submissions.* |
+| **Project Evaluator** | [`evaluator/`](evaluator/dashboard.php) | View assigned oral review schedules & project abstracts, submit rubric-bounded scores & jury recommendations, review historical evaluations. |
 
 ---
 
@@ -170,7 +170,7 @@ The health engine evaluates each active project dynamically from milestone and t
 
 ## 🗄️ Database Architecture & Entity Relationships
 
-The PostgreSQL 15+ database comprises **25 normalized tables** defined in [`database/schema.sql`](file:///f:/Capstone%20Nexus/database/schema.sql) and [`database/erd.mmd`](file:///f:/Capstone%20Nexus/database/erd.mmd).
+The PostgreSQL 15+ database comprises **25 normalized tables** defined in [`database/schema.sql`](database/schema.sql) and [`database/erd.mmd`](database/erd.mmd).
 
 ```mermaid
 erDiagram
@@ -227,9 +227,9 @@ All API endpoints require an active authenticated session and return `applicatio
 
 | Endpoint | Method | Purpose |
 |---|---|---|
-| [`api/notifications.php`](file:///f:/Capstone%20Nexus/api/notifications.php) | `GET` / `POST` | Polls unread notification count & recent items; marks individual or all notifications as read. |
-| [`api/dashboard_stats.php`](file:///f:/Capstone%20Nexus/api/dashboard_stats.php) | `GET` | Returns role-scoped KPI metrics and Chart.js distribution datasets. |
-| [`api/project_status.php`](file:///f:/Capstone%20Nexus/api/project_status.php) | `GET` | Computes real-time project health status (`On Track`, `Needs Attention`, `Delayed`, `Insufficient Data`). |
+| [`api/notifications.php`](api/notifications.php) | `GET` / `POST` | Polls unread notification count & recent items; marks individual or all notifications as read. |
+| [`api/dashboard_stats.php`](api/dashboard_stats.php) | `GET` | Returns role-scoped KPI metrics and Chart.js distribution datasets. |
+| [`api/project_status.php`](api/project_status.php) | `GET` | Computes real-time project health status (`On Track`, `Needs Attention`, `Delayed`, `Insufficient Data`). |
 
 ---
 
@@ -371,13 +371,13 @@ All seed accounts use the password: **`Password@123`**
 
 | Role | User Name | Institutional Email | Portal |
 |---|---|---|---|
-| **Administrator** | Prof. Arthur Pendelton | `admin@university.edu` | [`admin/dashboard.php`](file:///f:/Capstone%20Nexus/admin/dashboard.php) |
-| **Project Coordinator** | Dr. Marcus Vance | `coordinator@university.edu` | [`coordinator/dashboard.php`](file:///f:/Capstone%20Nexus/coordinator/dashboard.php) |
-| **Faculty Guide** | Dr. Alistair Finch | `guide1@university.edu` | [`faculty/dashboard.php`](file:///f:/Capstone%20Nexus/faculty/dashboard.php) |
-| **Faculty Guide** | Prof. Clara Higgins | `guide2@university.edu` | [`faculty/dashboard.php`](file:///f:/Capstone%20Nexus/faculty/dashboard.php) |
-| **Student (Leader)** | Alex Mercer | `student1@university.edu` | [`student/dashboard.php`](file:///f:/Capstone%20Nexus/student/dashboard.php) |
-| **Student (Member)** | Bianca Chen | `student2@university.edu` | [`student/dashboard.php`](file:///f:/Capstone%20Nexus/student/dashboard.php) |
-| **Project Evaluator** | Dr. Gregory Thorne | `evaluator1@university.edu` | [`evaluator/dashboard.php`](file:///f:/Capstone%20Nexus/evaluator/dashboard.php) |
+| **Administrator** | Prof. Arthur Pendelton | `admin@university.edu` | [`admin/dashboard.php`](admin/dashboard.php) |
+| **Project Coordinator** | Dr. Marcus Vance | `coordinator@university.edu` | [`coordinator/dashboard.php`](coordinator/dashboard.php) |
+| **Faculty Guide** | Dr. Alistair Finch | `guide1@university.edu` | [`faculty/dashboard.php`](faculty/dashboard.php) |
+| **Faculty Guide** | Prof. Clara Higgins | `guide2@university.edu` | [`faculty/dashboard.php`](faculty/dashboard.php) |
+| **Student (Leader)** | Alex Mercer | `student1@university.edu` | [`student/dashboard.php`](student/dashboard.php) |
+| **Student (Member)** | Bianca Chen | `student2@university.edu` | [`student/dashboard.php`](student/dashboard.php) |
+| **Project Evaluator** | Dr. Gregory Thorne | `evaluator1@university.edu` | [`evaluator/dashboard.php`](evaluator/dashboard.php) |
 
 ---
 
@@ -396,7 +396,7 @@ All seed accounts use the password: **`Password@123`**
 
 ## 🧪 Quality Assurance & Testing
 
-Full verification scenarios are documented in [`TEST_PLAN.md`](file:///f:/Capstone%20Nexus/TEST_PLAN.md).
+Full verification scenarios are documented in [`TEST_PLAN.md`](TEST_PLAN.md).
 
 ```powershell
 # Run PHP syntax lint across all codebase files
