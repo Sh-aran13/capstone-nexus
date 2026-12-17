@@ -140,7 +140,7 @@ flowchart LR
 
 | # | Module | Key Capabilities |
 |---|---|---|
-| **1** | **Authentication & RBAC** | Unified login with IP/email rate limiting (5 attempts / 15 min), bcrypt (cost 12) hashing, session regeneration on login, roll-number student registration. |
+| **1** | **Authentication & RBAC** | Unified login with IP/email rate limiting (3 attempts / 1 min), bcrypt (cost 12) hashing, session regeneration on login, roll-number student registration. |
 | **2** | **Academic Cycle & Departments** | Single active cycle enforcement, strict date chronology (`end_date > start_date`), configurable team bounds (e.g. 2–4 members), department & HOD cataloging. |
 | **3** | **Teams & Guide Allocation** | Unique team codes (`TM-YYYY-XXXXXX`), peer invitations via institutional roll numbers, duplicate membership prevention, faculty mentorship workload cap enforcement. |
 | **4** | **Proposal & Approval Workflow** | Problem statement, architecture, methodology & tech stack submission; iterative versioning (`v1`, `v2`, `v3`); coordinator decision engine with mandatory comments. |
