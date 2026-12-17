@@ -96,26 +96,56 @@ if ($exportType !== '') {
         header('Content-Type: text/csv; charset=utf-8');
         header('Content-Disposition: attachment; filename="system_audit_logs_' . date('Ymd_His') . '.csv"');
 
-        $output = fopen('php://output', 'w');
-        fputcsv($output, ['Log ID', 'Timestamp', 'Action', 'User', 'IP Address', 'Entity Type', 'Entity ID']);
-
         $stmt = $pdo->query("
-            SELECT a.id, a.created_at, a.action, u.email, a.ip_address, a.entity_type, a.entity_id
+            SELECT a.id, a.created_at, a.action, u.full_name, u.email, a.ip_address, a.entity_type, a.entity_id, a.details
             FROM audit_logs a
             LEFT JOIN users u ON a.user_id = u.id
-            ORDER BY a.created_at DESC
+            ORDER BY a.created_at ASC, a.id ASC
         ");
+        $rows = $stmt->fetchAll();
 
-        while ($row = $stmt->fetch()) {
+        $output = fopen('php://output', 'w');
+        // UTF-8 BOM for clean Excel compatibility
+        fwrite($output, "\xEF\xBB\xBF");
+
+        // Attractive Report Header Block
+        fputcsv($output, ['CAPSTONE NEXUS - SYSTEM AUDIT LOGS REPORT'], ',', '"', '\\');
+        fputcsv($output, ['Generated At', date('Y-m-d H:i:s'), 'Sort Order', 'Ascending (Oldest First)', 'Total Records', (string)count($rows)], ',', '"', '\\');
+        fputcsv($output, [], ',', '"', '\\');
+
+        // Column Headers
+        fputcsv($output, ['Log ID', 'Timestamp', 'Action', 'Triggered By', 'User Email', 'IP Address', 'Entity Type', 'Entity ID', 'Details'], ',', '"', '\\');
+
+        foreach ($rows as $row) {
+            $formattedTime = !empty($row['created_at']) ? date('Y-m-d H:i:s', strtotime((string)$row['created_at'])) : 'N/A';
+
+            $detailsText = '—';
+            if (!empty($row['details'])) {
+                $decoded = json_decode((string)$row['details'], true);
+                if (is_array($decoded)) {
+                    $parts = [];
+                    foreach ($decoded as $k => $v) {
+                        $valStr = is_scalar($v) ? (string)$v : json_encode($v);
+                        $parts[] = $k . ': ' . $valStr;
+                    }
+                    $detailsText = implode(' | ', $parts);
+                } else {
+                    $detailsText = (string)$row['details'];
+                }
+                $detailsText = trim((string)preg_replace('/\s+/', ' ', $detailsText));
+            }
+
             fputcsv($output, [
-                Validator::sanitizeCsvCell((string)$row['id']),
-                Validator::sanitizeCsvCell($row['created_at']),
-                Validator::sanitizeCsvCell($row['action']),
-                Validator::sanitizeCsvCell($row['email'] ?? 'System'),
+                Validator::sanitizeCsvCell('#' . (string)$row['id']),
+                Validator::sanitizeCsvCell($formattedTime),
+                Validator::sanitizeCsvCell((string)$row['action']),
+                Validator::sanitizeCsvCell($row['full_name'] ?? 'System / Anonymous'),
+                Validator::sanitizeCsvCell($row['email'] ?? 'N/A'),
                 Validator::sanitizeCsvCell($row['ip_address'] ?? 'N/A'),
                 Validator::sanitizeCsvCell($row['entity_type'] ?? 'N/A'),
-                Validator::sanitizeCsvCell((string)($row['entity_id'] ?? ''))
-            ]);
+                Validator::sanitizeCsvCell($row['entity_id'] !== null ? (string)$row['entity_id'] : '—'),
+                Validator::sanitizeCsvCell($detailsText)
+            ], ',', '"', '\\');
         }
         fclose($output);
         Auth::logAudit('CSV_EXPORT_AUDIT_LOGS', 'reports', null, ['type' => 'audit_export']);

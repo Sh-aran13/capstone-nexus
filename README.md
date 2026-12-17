@@ -128,7 +128,7 @@ flowchart LR
 
 | Role | Portal Directory | Core Capabilities & Governance Rules |
 |---|---|---|
-| **Administrator** | [`admin/`](admin/dashboard.php) | Manage users & account status, configure departments & HODs, manage academic cycles (single active cycle enforcement, team size bounds), inspect immutable `audit_logs`. |
+| **Administrator** | [`admin/`](admin/dashboard.php) | Manage users & account status, configure departments & HODs, manage academic cycles (single active cycle enforcement, team size bounds), inspect, filter, export, and clear `audit_logs` (with confirmation modal). |
 | **Project Coordinator** | [`coordinator/`](coordinator/dashboard.php) | Review/approve/reject/request-revisions on proposals, allocate faculty guides with mentorship workload caps, configure review rounds & rubrics, export formula-safe CSV reports. |
 | **Faculty Guide** | [`faculty/`](faculty/dashboard.php) | Define weighted milestones, approve/reject student milestone submissions, schedule supervision meetings & log MoM/action items, publish categorized feedback & critical blockers, inspect team documents. |
 | **Student (Leader & Member)** | [`student/`](student/dashboard.php) | Create teams & invite peers by roll number, submit/revise proposals, manage milestone task boards (`todo`, `in_progress`, `review`, `done`), upload versioned documents, track meeting actions, submit final defense package. *Note: Team Leaders govern task creation/assignment and milestone deliverable submissions.* |
@@ -261,7 +261,7 @@ f:/Capstone Nexus/
 │
 ├── admin/
 │   ├── academic_cycles.php        # Academic years & team-size constraints
-│   ├── audit_logs.php             # Immutable system audit trail & filters
+│   ├── audit_logs.php             # System audit trail, filters & clear-all confirmation modal
 │   ├── dashboard.php              # Institutional metrics & audits
 │   ├── departments.php            # Department cataloging & HOD assignments
 │   └── users.php                  # User directory, provisioning & status toggling
@@ -271,7 +271,7 @@ f:/Capstone Nexus/
 │   ├── guide_allocation.php       # Faculty allocation with mentor workload caps
 │   ├── projects.php               # Departmental project directory
 │   ├── proposals.php              # Proposal reviews, approvals & revision requests
-│   ├── reports.php                # Formula-injection protected CSV exports
+│   ├── reports.php                # Formula-injection protected, ascending-ordered CSV exports
 │   └── review_schedule.php        # Review rounds, rubrics & evaluator scheduling
 │
 ├── faculty/
@@ -386,7 +386,7 @@ All seed accounts use the password: **`Password@123`**
 1. **Anti-CSRF Protection:** Every state-changing form embeds `Csrf::input()` and validates via timing-safe `hash_equals()` (`Csrf::enforce()`).
 2. **SQL Injection Prevention:** 100% PDO prepared statements with strict parameter binding.
 3. **XSS Neutralization:** All dynamic output escaped with `htmlspecialchars($var, ENT_QUOTES, 'UTF-8')`.
-4. **Brute-Force Rate Limiting:** Tracks failed logins per IP and email; locks authentication for 15 minutes after 5 failures.
+4. **Brute-Force Rate Limiting:** Tracks failed logins per IP and email; locks authentication for 1 minute after 3 failures.
 5. **Protected Document Vault:** Files are stored in `storage/protected-uploads/` with randomized hex names and streamed only after verifying team, guide, or evaluator authorization.
 6. **MIME-Type Inspection:** Uses `finfo` to verify true file MIME types on disk rather than trusting extensions.
 7. **CSV Formula Injection Shield:** Prefixes cells starting with `=`, `+`, `-`, or `@` with a single quote (`'`).

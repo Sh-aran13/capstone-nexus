@@ -139,4 +139,47 @@ class Functions {
             ];
         }
     }
+
+    /**
+     * Resolve the client's IP address, checking proxy headers and falling back
+     * to the local machine's LAN IPv4 address when accessed via loopback.
+     */
+    public static function getClientIp(): string {
+        $candidates = [];
+        if (!empty($_SERVER['HTTP_CLIENT_IP'])) {
+            $candidates[] = trim((string)$_SERVER['HTTP_CLIENT_IP']);
+        }
+        if (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
+            foreach (explode(',', (string)$_SERVER['HTTP_X_FORWARDED_FOR']) as $part) {
+                $candidates[] = trim($part);
+            }
+        }
+        if (!empty($_SERVER['HTTP_X_REAL_IP'])) {
+            $candidates[] = trim((string)$_SERVER['HTTP_X_REAL_IP']);
+        }
+        if (!empty($_SERVER['REMOTE_ADDR'])) {
+            $candidates[] = trim((string)$_SERVER['REMOTE_ADDR']);
+        }
+
+        $resolved = '127.0.0.1';
+        foreach ($candidates as $ip) {
+            if (filter_var($ip, FILTER_VALIDATE_IP)) {
+                $resolved = $ip;
+                break;
+            }
+        }
+
+        if ($resolved === '::1' || $resolved === '127.0.0.1') {
+            $host = gethostname();
+            if ($host !== false) {
+                $lanIp = gethostbyname($host);
+                if ($lanIp !== $host && filter_var($lanIp, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) && $lanIp !== '127.0.0.1') {
+                    return $lanIp;
+                }
+            }
+            return '127.0.0.1';
+        }
+
+        return $resolved;
+    }
 }

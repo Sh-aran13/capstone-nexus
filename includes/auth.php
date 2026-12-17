@@ -56,7 +56,8 @@ class Auth {
     public static function attempt(string $email, string $password): array {
         self::init();
 
-        $ip = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
+        require_once __DIR__ . '/functions.php';
+        $ip = \CapstoneNexus\Utils\Functions::getClientIp();
         $throttleKey = 'login_attempts_' . md5($ip . '_' . $email);
         $attempts = $_SESSION[$throttleKey] ?? ['count' => 0, 'last_attempt' => time()];
 
@@ -169,7 +170,8 @@ class Auth {
         try {
             $pdo = Database::getConnection();
             $userId = self::id();
-            $ip = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
+            require_once __DIR__ . '/functions.php';
+        $ip = \CapstoneNexus\Utils\Functions::getClientIp();
             $stmt = $pdo->prepare("
                 INSERT INTO audit_logs (user_id, ip_address, action, entity_type, entity_id, details)
                 VALUES (:user_id, :ip, :action, :entity_type, :entity_id, :details)

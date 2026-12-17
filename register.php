@@ -212,7 +212,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ");
                     $stmtAudit->execute([
                         ':uid'     => $newUserId,
-                        ':ip'      => $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1',
+                        ':ip'      => \CapstoneNexus\Utils\Functions::getClientIp(),
                         ':details' => json_encode(['email' => $formData['email'], 'role' => $targetRole])
                     ]);
 
