@@ -419,6 +419,56 @@ Get-ChildItem -Recurse -Filter "*.php" | ForEach-Object { php -l $_.FullName }
 
 ---
 
+## Email OTP Login & Secure Password Reset
+
+### 1. Two-Step Email OTP Login (`login.php` → `verify_login.php`)
+- **Non-admin roles** (`student`, `faculty`, `coordinator`, `evaluator`) must verify a 6-digit OTP sent to their registered email before their authenticated session is created.
+- **Admin** bypasses login OTP and signs in directly to `admin/dashboard.php`; admins can use the Forgot Password flow to update their password.
+- **Security Controls**:
+  - `random_int(0, 999999)` 6-digit OTP stored as `password_hash()` in `login_otp_challenges`.
+  - **5-minute** expiration, **5-attempt** maximum limit, **single-use** (`used_at`), and **60-second** resend cooldown.
+  - Issuing a new OTP automatically invalidates prior active challenges for that user.
+  - Session ID is regenerated (`session_regenerate_id(true)`) only after successful OTP verification.
+
+```mermaid
+flowchart LR
+    A["login.php (Email + Password)"] --> B{"Valid Credentials & Active?"}
+    B -- No --> C["Rate Limit (3 tries / 60s)"]
+    B -- Yes --> D{"Role == admin?"}
+    D -- Yes --> E["admin/dashboard.php"]
+    D -- No --> F["Generate 6-digit OTP (5m expiry)"]
+    F --> G["Mailer::sendLoginOtp() via SMTP"]
+    G --> H["verify_login.php (Max 5 attempts, 60s resend)"]
+    H -- Valid --> I["Regenerate Session & Role Dashboard"]
+```
+
+### 2. Forgot Password & Secure Reset (`forgot_password.php` → `reset_password.php`)
+- **Anti-Enumeration**: `forgot_password.php` always displays a generic confirmation message regardless of whether the email exists.
+- **Token Security**:
+  - Generates a 64-character hex token via `bin2hex(random_bytes(32))` and stores only its **SHA-256** hash in `password_reset_tokens`.
+  - **15-minute** expiration and **single-use** enforcement; previous unused tokens are invalidated on new requests.
+- **Transactional Update**: `reset_password.php` updates `users.password_hash`, marks the token `used_at`, invalidates all other reset tokens and active login OTP challenges, and logs `PASSWORD_RESET` in `audit_logs` inside a PostgreSQL transaction.
+
+```mermaid
+flowchart LR
+    A["forgot_password.php"] --> B["Generate random_bytes(32) Token"]
+    B --> C["Store SHA-256 Hash (15m expiry)"]
+    C --> D["Mailer::sendPasswordResetLink()"]
+    D --> E["reset_password.php?token=..."]
+    E --> F{"Valid, Unused & Not Expired?"}
+    F -- No --> G["Show Error & Request New Link"]
+    F -- Yes --> H["Update Password (DB Transaction) + Invalidate Tokens & OTPs"]
+    H --> I["Redirect to login.php?reset=1"]
+```
+
+### 3. SMTP Configuration (`config/mail.php` & `includes/mailer.php`)
+Configure SMTP via environment variables (never commit real credentials):
+- `MAIL_HOST` (e.g. `smtp.gmail.com`), `MAIL_PORT` (`587`), `MAIL_ENCRYPTION` (`tls`)
+- `MAIL_USER`, `MAIL_PASS` (Gmail App Password), `MAIL_FROM`, `MAIL_FROM_NAME`
+- Ensure `extension=openssl` is enabled in `php.ini`. When SMTP credentials are unset, `Mailer` logs emails to `storage/mail_log.txt` for local testing.
+
+---
+
 <div align="center">
   <sub>Built with PHP 8.2+ & PostgreSQL 15+ for University Academic Project Governance.</sub><br>
   <sub><b>Capstone Nexus</b> • University Project Supervision, Progress Monitoring & Evaluation Platform</sub>
