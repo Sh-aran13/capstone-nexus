@@ -15,11 +15,15 @@ require_once __DIR__ . '/includes/auth.php';
 require_once __DIR__ . '/includes/csrf.php';
 require_once __DIR__ . '/includes/validation.php';
 require_once __DIR__ . '/includes/functions.php';
+require_once __DIR__ . '/includes/mailer.php';
+require_once __DIR__ . '/config/database.php';
 
 use CapstoneNexus\Auth\Auth;
+use CapstoneNexus\Config\Database;
 use CapstoneNexus\Security\Csrf;
 use CapstoneNexus\Security\Validator;
 use CapstoneNexus\Utils\Functions;
+use CapstoneNexus\Utils\Mailer;
 
 if (Auth::check()) {
     $role = Auth::role();
@@ -42,11 +46,62 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $validator->required('email')->email('email')->required('password');
 
     if ($validator->isValid()) {
-        $result = Auth::attempt($emailValue, $password);
+        $result = Auth::verifyCredentials($emailValue, $password);
         if ($result['success']) {
-            $role = $result['role'];
-            header("Location: {$baseUrl}/{$role}/dashboard.php");
-            exit;
+            try {
+                $user = $result['user'];
+
+                // Admin bypasses login OTP verification and signs in directly
+                if (($user['role_name'] ?? '') === 'admin') {
+                    Auth::completeLogin($user);
+                    header("Location: {$baseUrl}/admin/dashboard.php");
+                    exit;
+                }
+
+                $pdo = Database::getConnection();
+
+                // Invalidate previous active OTP challenges for this user
+                $inv = $pdo->prepare("
+                    UPDATE login_otp_challenges
+                    SET invalidated_at = CURRENT_TIMESTAMP
+                    WHERE user_id = :uid AND used_at IS NULL AND invalidated_at IS NULL
+                ");
+                $inv->execute([':uid' => (int)$user['id']]);
+
+                // Generate cryptographically secure 6-digit OTP
+                $otp = str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+                $otpHash = password_hash($otp, PASSWORD_DEFAULT);
+
+                $ins = $pdo->prepare("
+                    INSERT INTO login_otp_challenges (user_id, otp_hash, expires_at)
+                    VALUES (:uid, :hash, CURRENT_TIMESTAMP + INTERVAL '5 minutes')
+                    RETURNING id
+                ");
+                $ins->execute([
+                    ':uid'  => (int)$user['id'],
+                    ':hash' => $otpHash,
+                ]);
+                $challengeId = (int)$ins->fetchColumn();
+
+                $sent = Mailer::sendLoginOtp((string)$user['email'], (string)$user['full_name'], $otp);
+                if (!$sent) {
+                    $error = 'Unable to send verification email. Please check SMTP configuration.';
+                } else {
+                    $_SESSION['pending_login'] = [
+                        'user_id'      => (int)$user['id'],
+                        'challenge_id' => $challengeId,
+                        'email'        => (string)$user['email'],
+                        'name'         => (string)$user['full_name'],
+                        'last_sent'    => time(),
+                        'expires_at'   => time() + 300,
+                    ];
+                    header("Location: {$baseUrl}/verify_login.php");
+                    exit;
+                }
+            } catch (\Throwable $e) {
+                error_log('Login OTP challenge error: ' . $e->getMessage());
+                $error = 'Unable to initiate OTP verification. Please try again.';
+            }
         } else {
             $error = $result['error'];
         }
@@ -526,7 +581,10 @@ function h(string $s): string { return htmlspecialchars($s, ENT_QUOTES, 'UTF-8')
                 </div>
 
                 <div class="form-group">
-                    <label for="password">Password</label>
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                        <label for="password" style="margin-bottom:0;">Password</label>
+                        <a href="forgot_password.php" style="font-size:0.82rem; font-weight:600; color:var(--primary); text-decoration:none;">Forgot password?</a>
+                    </div>
                     <div class="password-input-wrapper">
                         <input type="password" id="password" name="password" class="form-control"
                                placeholder="••••••••••••" required

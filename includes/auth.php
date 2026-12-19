@@ -122,6 +122,81 @@ class Auth {
     }
 
     /**
+     * Validate credentials without creating an authenticated session (used for 2FA/OTP login).
+     */
+    public static function verifyCredentials(string $email, string $password): array {
+        self::init();
+
+        require_once __DIR__ . '/functions.php';
+        $ip = \CapstoneNexus\Utils\Functions::getClientIp();
+        $throttleKey = 'login_attempts_' . md5($ip . '_' . $email);
+        $attempts = $_SESSION[$throttleKey] ?? ['count' => 0, 'last_attempt' => time()];
+
+        if ($attempts['count'] >= 3) {
+            $elapsed = time() - $attempts['last_attempt'];
+            if ($elapsed < 60) {
+                $remaining = 60 - $elapsed;
+                return [
+                    'success' => false,
+                    'locked' => true,
+                    'remaining' => $remaining,
+                    'error' => "Too many failed login attempts. Please wait {$remaining} seconds before trying again."
+                ];
+            }
+            $attempts = ['count' => 0, 'last_attempt' => time()];
+        }
+
+        try {
+            $pdo = Database::getConnection();
+            $stmt = $pdo->prepare("
+                SELECT u.id, u.email, u.password_hash, u.full_name, u.status, u.role_id,
+                       r.name as role_name, r.display_name as role_display
+                FROM users u
+                JOIN roles r ON u.role_id = r.id
+                WHERE LOWER(u.email) = LOWER(:email)
+                LIMIT 1
+            ");
+            $stmt->execute([':email' => trim($email)]);
+            $user = $stmt->fetch();
+
+            if (!$user || !password_verify($password, $user['password_hash'])) {
+                $attempts['count']++;
+                $attempts['last_attempt'] = time();
+                $_SESSION[$throttleKey] = $attempts;
+                return ['success' => false, 'error' => 'Invalid email address or password.'];
+            }
+
+            if ($user['status'] !== 'active') {
+                return ['success' => false, 'error' => 'Your account is currently ' . htmlspecialchars($user['status']) . '. Please contact the administrator.'];
+            }
+
+            unset($_SESSION[$throttleKey]);
+            return ['success' => true, 'user' => $user];
+        } catch (\Throwable $e) {
+            error_log("Verify credentials error: " . $e->getMessage());
+            return ['success' => false, 'error' => 'An internal authentication error occurred. Please verify database connection.'];
+        }
+    }
+
+    /**
+     * Finalize authenticated session after OTP verification.
+     */
+    public static function completeLogin(array $user): void {
+        self::init();
+        session_regenerate_id(true);
+
+        $_SESSION['user_id'] = (int)$user['id'];
+        $_SESSION['user_email'] = $user['email'];
+        $_SESSION['user_name'] = $user['full_name'];
+        $_SESSION['user_role_id'] = (int)$user['role_id'];
+        $_SESSION['user_role_name'] = $user['role_name'];
+        $_SESSION['user_role_display'] = $user['role_display'];
+        $_SESSION['user_status'] = $user['status'];
+
+        self::logAudit('USER_LOGIN', 'users', (int)$user['id'], ['email' => $user['email'], 'role' => $user['role_name']]);
+    }
+
+    /**
      * Terminate session and invalidate cookie.
      */
     public static function logout(): void {

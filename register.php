@@ -155,10 +155,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                     $passwordHash = password_hash($password, PASSWORD_BCRYPT);
 
+                    // Students are active immediately; staff roles (faculty, coordinator, evaluator) remain pending until admin approval
+                    $initialStatus = ($targetRole === 'student') ? 'active' : 'pending';
+
                     // Insert into users
                     $stmtUser = $pdo->prepare("
                         INSERT INTO users (role_id, email, password_hash, full_name, phone, status)
-                        VALUES (:role_id, :email, :hash, :name, :phone, 'active')
+                        VALUES (:role_id, :email, :hash, :name, :phone, :status)
                         RETURNING id
                     ");
                     $stmtUser->execute([
@@ -167,6 +170,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         ':hash'    => $passwordHash,
                         ':name'    => $formData['full_name'],
                         ':phone'   => $formData['phone'] ?: null,
+                        ':status'  => $initialStatus,
                     ]);
                     $newUserId = (int)$stmtUser->fetchColumn();
 
@@ -841,15 +845,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     <?php if ($success): ?>
         <div class="alert-success">
-            <h3>Account Created Successfully!</h3>
-            <p>Your <?= htmlspecialchars(ucfirst($requestedRole)) ?> account is now active. Redirecting to the portal sign-in...</p>
+            <?php if ($requestedRole === 'student'): ?>
+                <h3>Account Created Successfully!</h3>
+                <p>Your Student account is now active. Redirecting to the portal sign-in...</p>
+            <?php else: ?>
+                <h3>Registration Request Submitted!</h3>
+                <p>Your <?= htmlspecialchars(ucfirst($requestedRole)) ?> account is pending administrator approval. You will be able to sign in once approved.</p>
+            <?php endif; ?>
         </div>
         <script>
             document.addEventListener('DOMContentLoaded', () => {
-                showSuccessToast('Registration complete. Redirecting to login...', 'Account Activated');
-                setTimeout(() => {
-                    window.location.href = 'login.php?registered=1';
-                }, 3000);
+                <?php if ($requestedRole === 'student'): ?>
+                    showSuccessToast('Registration complete. Redirecting to login...', 'Account Activated');
+                    setTimeout(() => {
+                        window.location.href = 'login.php?registered=1';
+                    }, 3000);
+                <?php else: ?>
+                    showSuccessToast('Your staff account request is pending administrator approval.', 'Pending Approval');
+                <?php endif; ?>
             });
         </script>
     <?php else: ?>

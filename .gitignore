@@ -8,6 +8,7 @@ storage/protected-uploads/*
 !storage/protected-uploads/.gitkeep
 storage/logs/*
 !storage/logs/.gitkeep
+storage/mail_log.txt
 
 # Dependencies
 vendor/

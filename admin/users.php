@@ -274,6 +274,7 @@ require_once __DIR__ . '/../includes/header.php';
 
         <select name="status" class="form-control" style="max-width:140px;">
             <option value="">All Statuses</option>
+            <option value="pending" <?= $statusFilter === 'pending' ? 'selected' : '' ?>>Pending</option>
             <option value="active" <?= $statusFilter === 'active' ? 'selected' : '' ?>>Active</option>
             <option value="inactive" <?= $statusFilter === 'inactive' ? 'selected' : '' ?>>Inactive</option>
         </select>
@@ -311,20 +312,25 @@ require_once __DIR__ . '/../includes/header.php';
                             </td>
                             <td><span class="badge badge-info"><?= htmlspecialchars($u['role_name']) ?></span></td>
                             <td>
-                                <span class="badge <?= $u['status'] === 'active' ? 'badge-success' : 'badge-danger' ?>">
+                                <span class="badge <?= $u['status'] === 'active' ? 'badge-success' : ($u['status'] === 'pending' ? 'badge-warning' : 'badge-danger') ?>">
                                     <?= htmlspecialchars(ucfirst($u['status'])) ?>
                                 </span>
                             </td>
                             <td><?= date('M d, Y', strtotime($u['created_at'])) ?></td>
                             <td style="text-align:right;">
                                 <?php if ($u['id'] !== Auth::id()): ?>
-                                    <form method="POST" action="users.php" style="display:inline;" onsubmit="return confirm('Toggle status for this user?');">
+                                    <form method="POST" action="users.php" style="display:inline;">
                                         <?= Csrf::input() ?>
                                         <input type="hidden" name="action" value="toggle_status">
                                         <input type="hidden" name="target_user_id" value="<?= $u['id'] ?>">
                                         <input type="hidden" name="new_status" value="<?= $u['status'] === 'active' ? 'inactive' : 'active' ?>">
-                                        <button type="submit" class="btn btn-secondary btn-sm" style="font-size:0.75rem;">
-                                            <?= $u['status'] === 'active' ? 'Deactivate' : 'Activate' ?>
+                                        <?php
+                                            $btnLabel = $u['status'] === 'active' ? 'Deactivate' : ($u['status'] === 'pending' ? 'Approve' : 'Activate');
+                                            $actionMode = $u['status'] === 'active' ? 'deactivate' : ($u['status'] === 'pending' ? 'approve' : 'activate');
+                                        ?>
+                                        <button type="button" class="btn btn-secondary btn-sm" style="font-size:0.75rem;"
+                                                onclick="openUserStatusModal(this.form, '<?= $actionMode ?>', '<?= htmlspecialchars((string)$u['full_name'], ENT_QUOTES) ?>', '<?= htmlspecialchars(ucfirst((string)$u['role_name']), ENT_QUOTES) ?>')">
+                                            <?= $btnLabel ?>
                                         </button>
                                     </form>
                                     <form method="POST" action="users.php" style="display:inline-block;margin-left:6px;" onsubmit="return confirm('Permanently delete <?= htmlspecialchars((string)($u['full_name'] ?? $u['name'] ?? 'this user'), ENT_QUOTES) ?>? This cannot be undone.');">
@@ -402,5 +408,96 @@ require_once __DIR__ . '/../includes/header.php';
         }
     }
 </style>
+
+<!-- User Status / Approval Confirmation Modal -->
+<div id="userStatusModal" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(2, 6, 23, 0.78); backdrop-filter:blur(6px); align-items:center; justify-content:center; padding:16px;" onclick="if(event.target===this) closeUserStatusModal();">
+    <div id="userStatusModalCard" style="background:#0f172a; border:1px solid rgba(16, 185, 129, 0.35); border-radius:16px; max-width:440px; width:100%; padding:28px; box-shadow:0 24px 48px rgba(0,0,0,0.55); animation:modalPopIn 0.18s ease-out;">
+        <div id="userStatusModalIcon" style="width:52px; height:52px; border-radius:12px; background:rgba(16, 185, 129, 0.14); border:1px solid rgba(16, 185, 129, 0.3); display:flex; align-items:center; justify-content:center; margin:0 auto 16px; color:#34d399; font-size:24px;">
+            &#10003;
+        </div>
+        <h3 id="userStatusModalTitle" style="margin:0 0 10px; text-align:center; color:#ffffff; font-size:1.25rem; font-weight:700;">
+            Approve User Account?
+        </h3>
+        <p id="userStatusModalDesc" style="margin:0 0 22px; text-align:center; color:#94a3b8; font-size:0.92rem; line-height:1.55;">
+        </p>
+        <div style="display:flex; gap:12px; justify-content:center;">
+            <button type="button" class="btn btn-secondary" onclick="closeUserStatusModal()" style="flex:1; padding:10px 16px;">
+                Cancel
+            </button>
+            <button type="button" id="userStatusConfirmBtn" class="btn btn-success" onclick="submitUserStatusModal()" style="flex:1; padding:10px 16px; font-weight:600;">
+                Yes, Approve
+            </button>
+        </div>
+    </div>
+</div>
+
+<style>
+@keyframes modalPopIn {
+    from { opacity: 0; transform: scale(0.94) translateY(8px); }
+    to   { opacity: 1; transform: scale(1) translateY(0); }
+}
+</style>
+
+<script>
+let _pendingUserStatusForm = null;
+function openUserStatusModal(form, mode, userName, roleName) {
+    _pendingUserStatusForm = form;
+    const modal = document.getElementById('userStatusModal');
+    const card = document.getElementById('userStatusModalCard');
+    const icon = document.getElementById('userStatusModalIcon');
+    const title = document.getElementById('userStatusModalTitle');
+    const desc = document.getElementById('userStatusModalDesc');
+    const btn = document.getElementById('userStatusConfirmBtn');
+
+    if (mode === 'deactivate') {
+        card.style.borderColor = 'rgba(239, 68, 68, 0.35)';
+        icon.style.background = 'rgba(239, 68, 68, 0.14)';
+        icon.style.borderColor = 'rgba(239, 68, 68, 0.3)';
+        icon.style.color = '#f87171';
+        icon.innerHTML = '&#9888;';
+        title.textContent = 'Deactivate User Account?';
+        desc.innerHTML = 'You are about to deactivate <strong style="color:#fca5a5;">' + escapeHtml(userName) + '</strong> (' + escapeHtml(roleName) + '). They will no longer be able to sign in.';
+        btn.className = 'btn btn-danger';
+        btn.textContent = 'Yes, Deactivate';
+    } else if (mode === 'approve') {
+        card.style.borderColor = 'rgba(16, 185, 129, 0.35)';
+        icon.style.background = 'rgba(16, 185, 129, 0.14)';
+        icon.style.borderColor = 'rgba(16, 185, 129, 0.3)';
+        icon.style.color = '#34d399';
+        icon.innerHTML = '&#10003;';
+        title.textContent = 'Approve Staff Account?';
+        desc.innerHTML = 'Approve <strong style="color:#6ee7b7;">' + escapeHtml(userName) + '</strong> as <strong style="color:#ffffff;">' + escapeHtml(roleName) + '</strong>? Their account will become active immediately.';
+        btn.className = 'btn btn-success';
+        btn.textContent = 'Yes, Approve';
+    } else {
+        card.style.borderColor = 'rgba(16, 185, 129, 0.35)';
+        icon.style.background = 'rgba(16, 185, 129, 0.14)';
+        icon.style.borderColor = 'rgba(16, 185, 129, 0.3)';
+        icon.style.color = '#34d399';
+        icon.innerHTML = '&#10003;';
+        title.textContent = 'Activate User Account?';
+        desc.innerHTML = 'Re-activate <strong style="color:#6ee7b7;">' + escapeHtml(userName) + '</strong> (' + escapeHtml(roleName) + ') so they can sign in again?';
+        btn.className = 'btn btn-success';
+        btn.textContent = 'Yes, Activate';
+    }
+
+    modal.style.display = 'flex';
+}
+function closeUserStatusModal() {
+    document.getElementById('userStatusModal').style.display = 'none';
+    _pendingUserStatusForm = null;
+}
+function submitUserStatusModal() {
+    if (_pendingUserStatusForm) _pendingUserStatusForm.submit();
+}
+function escapeHtml(str) {
+    const div = document.createElement('div');
+    div.textContent = str;
+    return div.innerHTML;
+}
+document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') closeUserStatusModal();
+});
+</script>
 
 <?php require_once __DIR__ . '/../includes/footer.php'; ?>
