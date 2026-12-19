@@ -245,16 +245,21 @@ f:/Capstone Nexus/
 ├── index.php                      # Public university landing page
 ├── login.php                      # Unified authentication portal & toast handler
 ├── logout.php                     # Secure logout & session invalidator
-├── register.php                   # Student roll-number registration portal
+├── register.php                   # Multi-role registration (student active; staff pending admin approval)
+├── verify_login.php               # Two-step Email OTP verification (5-min expiry, 60s resend cooldown)
+├── forgot_password.php            # Password reset request (generates SHA-256 token & emails link)
+├── reset_password.php             # Secure password reset (15-min single-use token validation)
 │
 ├── config/
-│   └── database.php               # PDO PostgreSQL singleton & .env loader
+│   ├── database.php               # PDO PostgreSQL singleton & .env loader
+│   └── mail.php                   # SMTP mail configuration (reads MAIL_* env vars)
 │
 ├── includes/
 │   ├── auth.php                   # Authentication authority, rate limiting, RBAC
 │   ├── csrf.php                   # Cryptographic anti-CSRF token guard
 │   ├── validation.php             # Server-side input validation & sanitization
-│   ├── functions.php              # Shared utilities & project health algorithm
+│   ├── functions.php              # Shared utilities, client IP resolution & project health
+│   ├── mailer.php                 # SMTP HTML mailer (OTP & password reset templates)
 │   ├── notifications.php          # In-app notification dispatcher
 │   ├── header.php                 # Responsive navigation shell & sign-out modal
 │   └── footer.php                 # Visibility-aware polling & toast engine
@@ -418,16 +423,3 @@ Get-ChildItem -Recurse -Filter "*.php" | ForEach-Object { php -l $_.FullName }
   <sub>Built with PHP 8.2+ & PostgreSQL 15+ for University Academic Project Governance.</sub><br>
   <sub><b>Capstone Nexus</b> • University Project Supervision, Progress Monitoring & Evaluation Platform</sub>
 </div>
-
-
-## Authentication, Email OTP & Password Reset
-
-- **Two-Step Email OTP Login** (`login.php` -> `verify_login.php`):
-  - Non-admin roles (`student`, `faculty`, `coordinator`, `evaluator`) receive a 6-digit OTP via SMTP (`5`-minute expiry, `5`-attempt limit, `60`-second resend cooldown) stored hashed in `login_otp_challenges`.
-  - `admin` signs in directly after credential verification and can use the Forgot Password flow to update their password.
-- **Forgot Password & Secure Reset** (`forgot_password.php` -> `reset_password.php`):
-  - Generates a 64-char hex token (`random_bytes(32)`), stores its SHA-256 hash in `password_reset_tokens` (`15`-minute expiry, single-use), and invalidates outstanding reset tokens and login OTP challenges upon password update.
-- **Staff Registration Approval** (`register.php` -> `admin/users.php`):
-  - Public registration activates `student` accounts immediately; `faculty`, `coordinator`, and `evaluator` accounts remain `pending` until approved by an administrator.
-- **SMTP Configuration** (`config/mail.php`):
-  - Set `MAIL_HOST`, `MAIL_PORT`, `MAIL_ENCRYPTION`, `MAIL_USER`, `MAIL_PASS`, `MAIL_FROM`, and `MAIL_FROM_NAME` environment variables (ensure `extension=openssl` is enabled in `php.ini`). Without SMTP credentials, emails are logged locally to `storage/mail_log.txt`.
