@@ -1106,7 +1106,10 @@ $greeting = $hour < 12 ? 'Good morning' : ($hour < 17 ? 'Good afternoon' : 'Good
             </p>
             <div class="modal-actions">
                 <button type="button" class="btn btn-modal-cancel" id="cancelSignoutBtn">Cancel</button>
-                <a href="<?= htmlspecialchars($baseUrl) ?>/logout.php" class="btn btn-modal-confirm" id="confirmSignoutBtn">Yes, Sign Out</a>
+                <form method="POST" action="<?= htmlspecialchars($baseUrl) ?>/logout.php" style="margin:0; display:inline;">
+                    <?= \CapstoneNexus\Security\Csrf::input() ?>
+                    <button type="submit" class="btn btn-modal-confirm" id="confirmSignoutBtn">Yes, Sign Out</button>
+                </form>
             </div>
         </div>
     </div>
