@@ -47,12 +47,15 @@ try {
     $stmtProfile->execute([':uid' => $studentId]);
     $myProfile = $stmtProfile->fetch();
 
-    // Check existing team membership
+    // Check existing active (non-completed) team membership
     $stmtMem = $pdo->prepare("
         SELECT tm.team_id, tm.role_in_team, t.team_code, t.team_name, t.status, t.academic_cycle_id, t.created_by_student_id
         FROM team_members tm
         JOIN teams t ON tm.team_id = t.id
+        LEFT JOIN projects p ON p.team_id = t.id
         WHERE tm.student_id = :sid
+          AND (p.id IS NULL OR (p.status != 'completed' AND COALESCE(p.final_submission_status, '') != 'accepted'))
+        ORDER BY tm.id DESC
         LIMIT 1
     ");
     $stmtMem->execute([':sid' => $studentId]);
@@ -150,7 +153,14 @@ try {
                     } else {
                         $targetUserId = (int)$targetStudent['user_id'];
 
-                        $stmtCheckAny = $pdo->prepare("SELECT team_id FROM team_members WHERE student_id = :sid");
+                        $stmtCheckAny = $pdo->prepare("
+                            SELECT tm.team_id
+                            FROM team_members tm
+                            LEFT JOIN projects p ON p.team_id = tm.team_id
+                            WHERE tm.student_id = :sid
+                              AND (p.id IS NULL OR (p.status != 'completed' AND COALESCE(p.final_submission_status, '') != 'accepted'))
+                            LIMIT 1
+                        ");
                         $stmtCheckAny->execute([':sid' => $targetUserId]);
                         if ($stmtCheckAny->fetch()) {
                             $error = "Student {$targetStudent['full_name']} is already enrolled in an active project squad.";

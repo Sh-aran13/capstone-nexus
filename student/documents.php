@@ -89,7 +89,6 @@ if (isset($_GET['download_version_id']) || isset($_GET['view_version_id'])) {
     // Safe download/inline-view headers (filename sanitised to prevent header injection)
     $origName = basename((string)$version['original_filename']);
     $safeName = preg_replace('/[^A-Za-z0-9._\- ]+/', '_', $origName) ?: 'download';
-    $disposition = $isInlineView ? 'inline' : 'attachment';
     $mimeType = (string)($version['mime_type'] ?? '');
     if ($mimeType === '' || $mimeType === 'application/octet-stream') {
         $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
@@ -100,7 +99,6 @@ if (isset($_GET['download_version_id']) || isset($_GET['view_version_id'])) {
             'jpeg' => 'image/jpeg',
             'gif'  => 'image/gif',
             'webp' => 'image/webp',
-            'svg'  => 'image/svg+xml',
             'txt'  => 'text/plain; charset=UTF-8',
             'csv'  => 'text/csv; charset=UTF-8',
             'md'   => 'text/plain; charset=UTF-8',
@@ -117,7 +115,11 @@ if (isset($_GET['download_version_id']) || isset($_GET['view_version_id'])) {
     if ($mimeType === '') {
         $mimeType = 'application/octet-stream';
     }
-    if (!$isInlineView) {
+    $baseMime = strtolower(trim(explode(';', $mimeType)[0]));
+    $passiveInlineMimes = ['application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'text/plain', 'text/csv'];
+    $canInline = $isInlineView && in_array($baseMime, $passiveInlineMimes, true);
+    $disposition = $canInline ? 'inline' : 'attachment';
+    if (!$canInline) {
         header('Content-Description: File Transfer');
     }
     header('Content-Type: ' . $mimeType);
@@ -238,6 +240,26 @@ try {
                             } else {
                                 $mimeType = (!empty($file['type']) && is_string($file['type'])) ? $file['type'] : 'application/octet-stream';
                             }
+
+                            $approvedMimeByExt = [
+                                'pdf'  => ['application/pdf'],
+                                'docx' => ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/zip', 'application/octet-stream'],
+                                'pptx' => ['application/vnd.openxmlformats-officedocument.presentationml.presentation', 'application/zip', 'application/octet-stream'],
+                                'zip'  => ['application/zip', 'application/x-zip-compressed', 'application/octet-stream'],
+                                'tar'  => ['application/x-tar', 'application/octet-stream'],
+                                'gz'   => ['application/gzip', 'application/x-gzip', 'application/octet-stream'],
+                                'png'  => ['image/png'],
+                                'jpg'  => ['image/jpeg'],
+                                'jpeg' => ['image/jpeg'],
+                            ];
+                            $allowedMimes = $approvedMimeByExt[$ext] ?? [];
+                            if (!in_array(strtolower($mimeType), $allowedMimes, true)) {
+                                $docOk = false;
+                                $error = "File content does not match the .{$ext} extension (detected: " . htmlspecialchars($mimeType) . ").";
+                            }
+                        }
+
+                        if ($docOk) {
 
                             $sanitizePathPart = static function (string $value, string $fallback = 'item'): string {
                                 $clean = preg_replace('/[\\\\\/:\*\?"<>\|]+/', '_', $value);
