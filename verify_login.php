@@ -122,32 +122,57 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $error = "Incorrect verification code. {$left} attempt(s) remaining.";
                 }
             } else {
-                // Valid OTP: mark single-use and complete login
-                $pdo->prepare("UPDATE login_otp_challenges SET used_at = CURRENT_TIMESTAMP WHERE id = :cid")
-                    ->execute([':cid' => $challengeId]);
-
-                $uStmt = $pdo->prepare("
-                    SELECT u.id, u.email, u.full_name, u.status, u.role_id,
-                           r.name as role_name, r.display_name as role_display
-                    FROM users u
-                    JOIN roles r ON u.role_id = r.id
-                    WHERE u.id = :uid AND u.status = 'active'
-                    LIMIT 1
+                // Atomic single-use consumption inside a transaction to prevent race conditions
+                $pdo->beginTransaction();
+                $consume = $pdo->prepare("
+                    UPDATE login_otp_challenges
+                    SET used_at = CURRENT_TIMESTAMP
+                    WHERE id = :cid
+                      AND user_id = :uid
+                      AND used_at IS NULL
+                      AND invalidated_at IS NULL
+                      AND expires_at >= CURRENT_TIMESTAMP
+                      AND attempts < max_attempts
+                    RETURNING id
                 ");
-                $uStmt->execute([':uid' => $userId]);
-                $user = $uStmt->fetch();
+                $consume->execute([':cid' => $challengeId, ':uid' => $userId]);
+                if (!$consume->fetchColumn()) {
+                    $pdo->rollBack();
+                    $error = 'This verification code has already been used or expired.';
+                } else {
+                    $uStmt = $pdo->prepare("
+                        SELECT u.id, u.email, u.full_name, u.status, u.role_id, u.session_version,
+                               r.name as role_name, r.display_name as role_display
+                        FROM users u
+                        JOIN roles r ON u.role_id = r.id
+                        WHERE u.id = :uid AND u.status = 'active'
+                        LIMIT 1
+                    ");
+                    $uStmt->execute([':uid' => $userId]);
+                    $user = $uStmt->fetch();
+                    $pdo->commit();
 
-                if (!$user) {
+                    if (!$user) {
+                        unset($_SESSION['pending_login']);
+                        header('Location: login.php');
+                        exit;
+                    }
+
                     unset($_SESSION['pending_login']);
-                    header('Location: login.php');
+                    require_once __DIR__ . '/includes/mfa.php';
+                    if (\CapstoneNexus\Security\Mfa::isEnabled($pdo, $userId)) {
+                        $_SESSION['pending_mfa'] = [
+                            'user'       => $user,
+                            'expires_at' => time() + 300,
+                        ];
+                        header("Location: {$baseUrl}/account/mfa_verify.php");
+                        exit;
+                    }
+                    Auth::completeLogin($user);
+                    $role = $user['role_name'];
+                    header("Location: {$baseUrl}/{$role}/dashboard.php");
                     exit;
                 }
-
-                unset($_SESSION['pending_login']);
-                Auth::completeLogin($user);
-                $role = $user['role_name'];
-                header("Location: {$baseUrl}/{$role}/dashboard.php");
-                exit;
             }
         }
     } catch (\Throwable $e) {

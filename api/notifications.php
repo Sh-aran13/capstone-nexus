@@ -33,6 +33,11 @@ switch ($action) {
         break;
 
     case 'mark_read':
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            http_response_code(405);
+            echo json_encode(['success' => false, 'error' => 'Method Not Allowed']);
+            exit;
+        }
         Csrf::enforce();
         $notifId = (int)($_POST['notification_id'] ?? 0);
         $ok = NotificationManager::markAsRead($notifId, $userId);
@@ -40,6 +45,11 @@ switch ($action) {
         break;
 
     case 'mark_all':
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            http_response_code(405);
+            echo json_encode(['success' => false, 'error' => 'Method Not Allowed']);
+            exit;
+        }
         Csrf::enforce();
         $ok = NotificationManager::markAllAsRead($userId);
         echo json_encode(['success' => $ok]);

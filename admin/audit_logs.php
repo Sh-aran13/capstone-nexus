@@ -29,12 +29,6 @@ $success = null;
 try {
     $pdo = Database::getConnection();
 
-    if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['post_action'] ?? '') === 'clear_logs') {
-        Csrf::enforce();
-        $pdo->exec("DELETE FROM audit_logs");
-        $success = 'All audit logs have been cleared successfully.';
-    }
-
     $sql = "
         SELECT a.id, a.user_id, a.ip_address, a.action, a.entity_type, a.entity_id, a.details, a.created_at,
                u.full_name, u.email
@@ -102,11 +96,6 @@ try {
         <a href="../coordinator/reports.php?type=audit_export" class="btn btn-primary btn-sm">
             Export Audit Log (CSV)
         </a>
-        <form id="clearLogsForm" method="POST" action="audit_logs.php" style="margin:0;">
-            <?= Csrf::input() ?>
-            <input type="hidden" name="post_action" value="clear_logs">
-            <button type="button" class="btn btn-danger btn-sm" onclick="openClearLogsModal()">Clear All Logs</button>
-        </form>
     </div>
 </div>
 

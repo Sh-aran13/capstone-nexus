@@ -9,19 +9,66 @@ namespace CapstoneNexus\Auth;
 
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/csrf.php';
+require_once __DIR__ . '/rate_limiter.php';
 
 use CapstoneNexus\Config\Database;
 use CapstoneNexus\Security\Csrf;
+use CapstoneNexus\Security\RateLimiter;
 use PDO;
 
 class Auth {
+    private static ?bool $sessionValidCache = null;
+
     public static function init(): void {
+        if (session_status() === PHP_SESSION_NONE) {
+            ini_set('session.use_strict_mode', '1');
+            ini_set('session.cookie_httponly', '1');
+            ini_set('session.cookie_samesite', 'Lax');
+            if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
+                ini_set('session.cookie_secure', '1');
+            }
+        }
         Csrf::initSession();
+        require_once __DIR__ . '/security_headers.php';
+
+        if (!empty($_SESSION['user_id'])) {
+            $now = time();
+            $lastActivity = (int)($_SESSION['last_activity'] ?? $now);
+            $loginAt = (int)($_SESSION['login_at'] ?? $now);
+            if (($now - $lastActivity) > 1800 || ($now - $loginAt) > 28800) {
+                self::logout();
+                return;
+            }
+            $_SESSION['last_activity'] = $now;
+        }
     }
 
     public static function check(): bool {
         self::init();
-        return !empty($_SESSION['user_id']);
+        if (empty($_SESSION['user_id'])) {
+            return false;
+        }
+        if (self::$sessionValidCache !== null) {
+            return self::$sessionValidCache;
+        }
+        try {
+            $pdo = Database::getConnection();
+            $stmt = $pdo->prepare("SELECT status, session_version FROM users WHERE id = :id LIMIT 1");
+            $stmt->execute([':id' => (int)$_SESSION['user_id']]);
+            $row = $stmt->fetch();
+            $expectedVer = (int)($_SESSION['session_version'] ?? 1);
+            if (!$row || $row['status'] !== 'active' || (int)$row['session_version'] !== $expectedVer) {
+                self::logout();
+                self::$sessionValidCache = false;
+                return false;
+            }
+            self::$sessionValidCache = true;
+            return true;
+        } catch (\Throwable $e) {
+            error_log('Auth::check session_version error: ' . $e->getMessage());
+            self::$sessionValidCache = false;
+            return false;
+        }
     }
 
     public static function user(): ?array {
@@ -58,17 +105,11 @@ class Auth {
 
         require_once __DIR__ . '/functions.php';
         $ip = \CapstoneNexus\Utils\Functions::getClientIp();
-        $throttleKey = 'login_attempts_' . md5($ip . '_' . $email);
-        $attempts = $_SESSION[$throttleKey] ?? ['count' => 0, 'last_attempt' => time()];
-
-        // Rate limit: 3 attempts per 60 seconds
-        if ($attempts['count'] >= 3) {
-            $elapsed = time() - $attempts['last_attempt'];
-            if ($elapsed < 60) {
-                $remaining = 60 - $elapsed;
-                return ['success' => false, 'error' => "Too many failed attempts. Please wait {$remaining} seconds before trying again."];
-            }
-            $attempts['count'] = 0;
+        $rlKey = $ip . '|' . strtolower(trim($email));
+        $rl = RateLimiter::check('login', $rlKey, 5, 60);
+        if (!$rl['allowed']) {
+            $remaining = (int)$rl['remaining'];
+            return ['success' => false, 'error' => "Too many failed attempts. Please wait {$remaining} seconds before trying again."];
         }
 
         try {
@@ -85,12 +126,7 @@ class Auth {
             $user = $stmt->fetch();
 
             if (!$user || !password_verify($password, $user['password_hash'])) {
-                $attempts['count']++;
-                $attempts['last_attempt'] = time();
-                $_SESSION[$throttleKey] = $attempts;
-                if ($attempts['count'] >= 3) {
-                    return ['success' => false, 'error' => 'Too many failed attempts. Please wait 60 seconds before trying again.'];
-                }
+                RateLimiter::hit('login', $rlKey, 5, 60, 60);
                 return ['success' => false, 'error' => 'Invalid email address or password.'];
             }
 
@@ -98,9 +134,16 @@ class Auth {
                 return ['success' => false, 'error' => "Account is {$user['status']}. Please contact the administrator."];
             }
 
+            if (password_needs_rehash($user['password_hash'], PASSWORD_DEFAULT)) {
+                $newHash = password_hash($password, PASSWORD_DEFAULT);
+                $pdo->prepare("UPDATE users SET password_hash = :hash WHERE id = :id")
+                    ->execute([':hash' => $newHash, ':id' => (int)$user['id']]);
+            }
+
             // Successful authentication: Reset rate limiting & regenerate session
-            unset($_SESSION[$throttleKey]);
+            RateLimiter::clear('login', $rlKey);
             session_regenerate_id(true);
+            self::$sessionValidCache = true;
 
             $_SESSION['user_id'] = (int)$user['id'];
             $_SESSION['user_email'] = $user['email'];
@@ -109,6 +152,9 @@ class Auth {
             $_SESSION['user_role_name'] = $user['role_name'];
             $_SESSION['user_role_display'] = $user['role_display'];
             $_SESSION['user_status'] = $user['status'];
+            $_SESSION['session_version'] = (int)($user['session_version'] ?? 1);
+            $_SESSION['login_at'] = time();
+            $_SESSION['last_activity'] = time();
 
             // Log successful login
             self::logAudit('USER_LOGIN', 'users', (int)$user['id'], ['email' => $user['email'], 'role' => $user['role_name']]);
@@ -129,21 +175,17 @@ class Auth {
 
         require_once __DIR__ . '/functions.php';
         $ip = \CapstoneNexus\Utils\Functions::getClientIp();
-        $throttleKey = 'login_attempts_' . md5($ip . '_' . $email);
-        $attempts = $_SESSION[$throttleKey] ?? ['count' => 0, 'last_attempt' => time()];
+        $rlKey = $ip . '|' . strtolower(trim($email));
+        $rl = RateLimiter::check('login', $rlKey, 5, 60);
 
-        if ($attempts['count'] >= 3) {
-            $elapsed = time() - $attempts['last_attempt'];
-            if ($elapsed < 60) {
-                $remaining = 60 - $elapsed;
-                return [
-                    'success' => false,
-                    'locked' => true,
-                    'remaining' => $remaining,
-                    'error' => "Too many failed login attempts. Please wait {$remaining} seconds before trying again."
-                ];
-            }
-            $attempts = ['count' => 0, 'last_attempt' => time()];
+        if (!$rl['allowed']) {
+            $remaining = (int)$rl['remaining'];
+            return [
+                'success' => false,
+                'locked' => true,
+                'remaining' => $remaining,
+                'error' => "Too many failed login attempts. Please wait {$remaining} seconds before trying again."
+            ];
         }
 
         try {
@@ -160,9 +202,7 @@ class Auth {
             $user = $stmt->fetch();
 
             if (!$user || !password_verify($password, $user['password_hash'])) {
-                $attempts['count']++;
-                $attempts['last_attempt'] = time();
-                $_SESSION[$throttleKey] = $attempts;
+                RateLimiter::hit('login', $rlKey, 5, 60, 60);
                 return ['success' => false, 'error' => 'Invalid email address or password.'];
             }
 
@@ -170,7 +210,13 @@ class Auth {
                 return ['success' => false, 'error' => 'Your account is currently ' . htmlspecialchars($user['status']) . '. Please contact the administrator.'];
             }
 
-            unset($_SESSION[$throttleKey]);
+            if (password_needs_rehash($user['password_hash'], PASSWORD_DEFAULT)) {
+                $newHash = password_hash($password, PASSWORD_DEFAULT);
+                $pdo->prepare("UPDATE users SET password_hash = :hash WHERE id = :id")
+                    ->execute([':hash' => $newHash, ':id' => (int)$user['id']]);
+            }
+
+            RateLimiter::clear('login', $rlKey);
             return ['success' => true, 'user' => $user];
         } catch (\Throwable $e) {
             error_log("Verify credentials error: " . $e->getMessage());
@@ -184,6 +230,7 @@ class Auth {
     public static function completeLogin(array $user): void {
         self::init();
         session_regenerate_id(true);
+        self::$sessionValidCache = true;
 
         $_SESSION['user_id'] = (int)$user['id'];
         $_SESSION['user_email'] = $user['email'];
@@ -192,6 +239,9 @@ class Auth {
         $_SESSION['user_role_name'] = $user['role_name'];
         $_SESSION['user_role_display'] = $user['role_display'];
         $_SESSION['user_status'] = $user['status'];
+        $_SESSION['session_version'] = (int)($user['session_version'] ?? 1);
+        $_SESSION['login_at'] = time();
+        $_SESSION['last_activity'] = time();
 
         self::logAudit('USER_LOGIN', 'users', (int)$user['id'], ['email' => $user['email'], 'role' => $user['role_name']]);
     }

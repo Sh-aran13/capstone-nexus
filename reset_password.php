@@ -84,7 +84,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $uid = (int)$tokenRecord['user_id'];
             $tid = (int)$tokenRecord['id'];
 
-            $pdo->prepare('UPDATE users SET password_hash = :hash, updated_at = CURRENT_TIMESTAMP WHERE id = :uid')
+            $pdo->prepare('UPDATE users SET password_hash = :hash, session_version = session_version + 1, updated_at = CURRENT_TIMESTAMP WHERE id = :uid')
                 ->execute([':hash' => password_hash($newPassword, PASSWORD_BCRYPT), ':uid' => $uid]);
 
             $pdo->prepare('UPDATE password_reset_tokens SET used_at = CURRENT_TIMESTAMP WHERE id = :tid')

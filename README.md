@@ -388,24 +388,28 @@ All seed accounts use the password: **`Password@123`**
 
 ## 🛡️ Security & Defense-in-Depth
 
-1. **Anti-CSRF Protection:** Every state-changing form embeds `Csrf::input()` and validates via timing-safe `hash_equals()` (`Csrf::enforce()`).
+1. **Anti-CSRF Protection:** Every state-changing form and API mutation embeds `Csrf::input()` and validates via timing-safe `hash_equals()` (`Csrf::enforce()`). `logout.php` is `POST`-only.
 2. **SQL Injection Prevention:** 100% PDO prepared statements with strict parameter binding.
-3. **XSS Neutralization:** All dynamic output escaped with `htmlspecialchars($var, ENT_QUOTES, 'UTF-8')`.
-4. **Brute-Force Rate Limiting:** Tracks failed logins per IP and email; locks authentication for 1 minute after 3 failures.
-5. **Protected Document Vault:** Files are stored in `storage/protected-uploads/` with randomized hex names and streamed only after verifying team, guide, or evaluator authorization.
-6. **MIME-Type Inspection:** Uses `finfo` to verify true file MIME types on disk rather than trusting extensions.
-7. **CSV Formula Injection Shield:** Prefixes cells starting with `=`, `+`, `-`, or `@` with a single quote (`'`).
-8. **Immutable Audit Trail:** Logs logins, logouts, proposal decisions, document uploads, and evaluations in `audit_logs`.
+3. **XSS & Header Hardening:** All dynamic output escaped with `htmlspecialchars($var, ENT_QUOTES, 'UTF-8')`, plus centralized security headers (`includes/security_headers.php`: `CSP frame-ancestors 'self'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `HSTS`).
+4. **Fail-Closed Centralized Rate Limiting:** PostgreSQL-backed `RateLimiter` (`includes/rate_limiter.php`) tracks attempts by IP + identifier, trusts forwarded headers only from `TRUSTED_PROXIES`, and fails closed on DB errors.
+5. **TOTP Multi-Factor Authentication:** RFC 6238 TOTP (`includes/totp.php`, `includes/mfa.php`, `account/mfa_setup.php`, `account/mfa_verify.php`, `account/mfa_disable.php`, `admin/mfa_management.php`) with AES-256-GCM encrypted secrets at rest and hashed single-use recovery codes.
+6. **Session Revocation & Safe Deactivation:** `users.session_version` is verified on every request (`Auth::check()` fails closed on DB error) and incremented on password reset, MFA reset, or account deactivation (`admin/users.php` preserves primary keys and academic history).
+7. **Protected Document Vault & Archive Validation:** Files are stored in `UPLOAD_DIR` (outside web root) with randomized names, strict `finfo` MIME validation (fail-closed if unavailable), and `ZipArchive` inspection (entry count, uncompressed size, path traversal, executable blocking).
+8. **Append-Only Audit Trail:** Logs security events in `audit_logs` without unrestricted clear-all deletion, and protects CSV exports against formula injection.
+9. **Backup, Recovery & Secure Release Packaging:** Includes `scripts/backup_db.sh`, `scripts/restore_db.sh`, `scripts/package_release.sh`, and operational runbooks (`SECURITY_AUDIT.md`, `PRODUCTION_DEPLOYMENT.md`, `DATABASE_BACKUP_RECOVERY.md`, `INCIDENT_RESPONSE.md`, `RELEASE_SECURITY_CHECKLIST.md`).
 
 ---
 
 ## 🧪 Quality Assurance & Testing
 
-Full verification scenarios are documented in [`TEST_PLAN.md`](TEST_PLAN.md).
+Full verification scenarios are documented in [`TEST_PLAN.md`](TEST_PLAN.md) and [`SECURITY_TEST_REPORT.md`](SECURITY_TEST_REPORT.md).
 
 ```powershell
 # Run PHP syntax lint across all codebase files
 Get-ChildItem -Recurse -Filter "*.php" | ForEach-Object { php -l $_.FullName }
+
+# Run automated security verification suite
+php tests/security_test.php
 ```
 
 | Verification Domain | Scenarios Covered | Status |

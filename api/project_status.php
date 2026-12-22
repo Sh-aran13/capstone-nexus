@@ -27,5 +27,35 @@ if ($projectId <= 0) {
     exit;
 }
 
+$user = Auth::user();
+$role = $user['role_name'];
+$userId = (int)$user['id'];
+
+$authorized = false;
+if (in_array($role, ['admin', 'coordinator'], true)) {
+    $authorized = true;
+} else {
+    $pdo = CapstoneNexus\Config\Database::getConnection();
+    if ($role === 'student') {
+        $stmt = $pdo->prepare("SELECT 1 FROM projects p JOIN team_members tm ON p.team_id = tm.team_id WHERE p.id = :pid AND tm.student_id = :uid LIMIT 1");
+        $stmt->execute([':pid' => $projectId, ':uid' => $userId]);
+        $authorized = (bool)$stmt->fetchColumn();
+    } elseif ($role === 'faculty') {
+        $stmt = $pdo->prepare("SELECT 1 FROM guide_allocations WHERE project_id = :pid AND faculty_id = :uid AND status = 'active' LIMIT 1");
+        $stmt->execute([':pid' => $projectId, ':uid' => $userId]);
+        $authorized = (bool)$stmt->fetchColumn();
+    } elseif ($role === 'evaluator') {
+        $stmt = $pdo->prepare("SELECT 1 FROM review_assignments WHERE project_id = :pid AND evaluator_id = :uid LIMIT 1");
+        $stmt->execute([':pid' => $projectId, ':uid' => $userId]);
+        $authorized = (bool)$stmt->fetchColumn();
+    }
+}
+
+if (!$authorized) {
+    http_response_code(403);
+    echo json_encode(['success' => false, 'error' => 'Access denied for this project']);
+    exit;
+}
+
 $health = Functions::calculateProjectHealth($projectId);
 echo json_encode(['success' => true, 'project_id' => $projectId, 'health' => $health]);

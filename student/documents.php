@@ -230,15 +230,17 @@ try {
                         }
 
                         if ($docOk) {
-                            // Detect true MIME type via finfo (with fallback if fileinfo extension is disabled)
-                            if (function_exists('finfo_open')) {
+                            // Detect true MIME type via finfo; fail securely if fileinfo is unavailable
+                            if (!function_exists('finfo_open')) {
+                                $docOk = false;
+                                $error = 'Server fileinfo extension is required for secure upload validation.';
+                                $mimeType = 'application/octet-stream';
+                            } else {
                                 $finfo = finfo_open(FILEINFO_MIME_TYPE);
                                 $mimeType = ($finfo ? finfo_file($finfo, $tmpPath) : false) ?: 'application/octet-stream';
                                 if ($finfo) {
                                     finfo_close($finfo);
                                 }
-                            } else {
-                                $mimeType = (!empty($file['type']) && is_string($file['type'])) ? $file['type'] : 'application/octet-stream';
                             }
 
                             $approvedMimeByExt = [
@@ -253,9 +255,50 @@ try {
                                 'jpeg' => ['image/jpeg'],
                             ];
                             $allowedMimes = $approvedMimeByExt[$ext] ?? [];
-                            if (!in_array(strtolower($mimeType), $allowedMimes, true)) {
+                            if ($docOk && !in_array(strtolower($mimeType), $allowedMimes, true)) {
                                 $docOk = false;
                                 $error = "File content does not match the .{$ext} extension (detected: " . htmlspecialchars($mimeType) . ").";
+                            }
+
+                            // Safe ZIP archive inspection (fail securely if ZipArchive is unavailable)
+                            if ($docOk && $ext === 'zip') {
+                                if (!class_exists('ZipArchive')) {
+                                    $docOk = false;
+                                    $error = 'Server ZipArchive extension is required for secure ZIP validation.';
+                                } else {
+                                    $zip = new \ZipArchive();
+                                if ($zip->open($tmpPath) === true) {
+                                    if ($zip->numFiles > 100) {
+                                        $docOk = false;
+                                        $error = 'ZIP archive exceeds maximum allowed entry count (100).';
+                                    } else {
+                                        $totalUncompressed = 0;
+                                        $blockedArchiveExts = ['php', 'phtml', 'phar', 'exe', 'bat', 'cmd', 'sh', 'js', 'vbs', 'ps1', 'dll', 'so'];
+                                        for ($zi = 0; $zi < $zip->numFiles; $zi++) {
+                                            $stat = $zip->statIndex($zi);
+                                            $entryName = (string)($stat['name'] ?? '');
+                                            if (str_contains($entryName, '..') || str_starts_with($entryName, '/') || str_starts_with($entryName, '\\')) {
+                                                $docOk = false;
+                                                $error = 'ZIP archive contains unsafe path traversal entry.';
+                                                break;
+                                            }
+                                            $entryExt = strtolower(pathinfo($entryName, PATHINFO_EXTENSION));
+                                            if ($entryExt !== '' && in_array($entryExt, $blockedArchiveExts, true)) {
+                                                $docOk = false;
+                                                $error = 'ZIP archive contains disallowed executable file type.';
+                                                break;
+                                            }
+                                            $totalUncompressed += (int)($stat['size'] ?? 0);
+                                            if ($totalUncompressed > 50 * 1024 * 1024) {
+                                                $docOk = false;
+                                                $error = 'ZIP archive uncompressed size exceeds 50MB limit.';
+                                                break;
+                                            }
+                                        }
+                                    }
+                                    $zip->close();
+                                }
+                                }
                             }
                         }
 

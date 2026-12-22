@@ -105,4 +105,21 @@ class Validator {
         }
         return $str;
     }
+
+    /**
+     * Validate password complexity: 8-72 chars, uppercase, lowercase, digit, special char.
+     */
+    public static function passwordStrength(string $password): ?string {
+        $len = strlen($password);
+        if ($len < 8) {
+            return 'Password must be at least 8 characters long.';
+        }
+        if ($len > 72) {
+            return 'Password must be 72 characters or fewer.';
+        }
+        if (!preg_match('/[A-Z]/', $password) || !preg_match('/[a-z]/', $password) || !preg_match('/[0-9]/', $password) || !preg_match('/[^A-Za-z0-9]/', $password)) {
+            return 'Password must include uppercase, lowercase, a number, and a special character.';
+        }
+        return null;
+    }
 }

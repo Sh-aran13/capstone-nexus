@@ -88,46 +88,17 @@ try {
                 try {
                     $pdo->beginTransaction();
 
-                    // Remove or nullify all linked records referencing users(id)
-                    $fkStmt = $pdo->query("
-                        SELECT DISTINCT tc.table_name, kcu.column_name, c.is_nullable
-                        FROM information_schema.table_constraints tc
-                        JOIN information_schema.key_column_usage kcu
-                            ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
-                        JOIN information_schema.constraint_column_usage ccu
-                            ON ccu.constraint_name = tc.constraint_name AND ccu.table_schema = tc.table_schema
-                        JOIN information_schema.columns c
-                            ON c.table_schema = tc.table_schema AND c.table_name = tc.table_name AND c.column_name = kcu.column_name
-                        WHERE tc.constraint_type = 'FOREIGN KEY'
-                          AND tc.table_schema = 'public'
-                          AND ccu.table_name = 'users'
+                    // Safe account deactivation: preserve all academic history & primary keys, revoke active sessions
+                    $stmtDeactivate = $pdo->prepare("
+                        UPDATE users
+                        SET status = 'inactive', session_version = session_version + 1, updated_at = CURRENT_TIMESTAMP
+                        WHERE id = :id
                     ");
-                    foreach ($fkStmt->fetchAll(\PDO::FETCH_ASSOC) as $fk) {
-                        $tbl = '"' . str_replace('"', '""', (string)$fk['table_name']) . '"';
-                        $col = '"' . str_replace('"', '""', (string)$fk['column_name']) . '"';
-                        if ($fk['is_nullable'] === 'YES') {
-                            $stmtCleanup = $pdo->prepare("UPDATE {$tbl} SET {$col} = NULL WHERE {$col} = :id");
-                        } else {
-                            $stmtCleanup = $pdo->prepare("DELETE FROM {$tbl} WHERE {$col} = :id");
-                        }
-                        $stmtCleanup->execute([':id' => $targetUserId]);
-                    }
-
-                    $stmtDel = $pdo->prepare("DELETE FROM users WHERE id = :id");
-                    $stmtDel->execute([':id' => $targetUserId]);
-                    if ($stmtDel->rowCount() > 0) {
-                        $pdo->exec('SAVEPOINT shift_ids');
-                        try {
-                            $stmtShift = $pdo->prepare("UPDATE users SET id = id - 1 WHERE id > :id");
-                            $stmtShift->execute([':id' => $targetUserId]);
-                            $pdo->exec("SELECT setval(pg_get_serial_sequence('users', 'id'), COALESCE((SELECT MAX(id) FROM users), 1), (SELECT COUNT(*) > 0 FROM users))");
-                            $pdo->exec('RELEASE SAVEPOINT shift_ids');
-                        } catch (\Throwable $shiftEx) {
-                            $pdo->exec('ROLLBACK TO SAVEPOINT shift_ids');
-                        }
+                    $stmtDeactivate->execute([':id' => $targetUserId]);
+                    if ($stmtDeactivate->rowCount() > 0) {
                         $pdo->commit();
-                        Auth::logAudit('USER_DELETED', 'users', $targetUserId, []);
-                        $success = 'User account and linked records deleted successfully.';
+                        Auth::logAudit('USER_DEACTIVATED', 'users', $targetUserId, ['preserved_academic_history' => true]);
+                        $success = 'User account deactivated and active sessions revoked (academic history preserved).';
                     } else {
                         $pdo->rollBack();
                         $error = 'User not found.';

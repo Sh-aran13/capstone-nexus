@@ -145,21 +145,22 @@ class Functions {
      * to the local machine's LAN IPv4 address when accessed via loopback.
      */
     public static function getClientIp(): string {
+        $remoteAddr = trim((string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1'));
+        $trustedRaw = (string)(\CapstoneNexus\Config\Database::get('TRUSTED_PROXIES', ''));
+        $trustedProxies = array_filter(array_map('trim', explode(',', $trustedRaw)));
+
         $candidates = [];
-        if (!empty($_SERVER['HTTP_CLIENT_IP'])) {
-            $candidates[] = trim((string)$_SERVER['HTTP_CLIENT_IP']);
-        }
-        if (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
-            foreach (explode(',', (string)$_SERVER['HTTP_X_FORWARDED_FOR']) as $part) {
-                $candidates[] = trim($part);
+        if ($trustedProxies && in_array($remoteAddr, $trustedProxies, true)) {
+            if (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
+                foreach (explode(',', (string)$_SERVER['HTTP_X_FORWARDED_FOR']) as $part) {
+                    $candidates[] = trim($part);
+                }
+            }
+            if (!empty($_SERVER['HTTP_X_REAL_IP'])) {
+                $candidates[] = trim((string)$_SERVER['HTTP_X_REAL_IP']);
             }
         }
-        if (!empty($_SERVER['HTTP_X_REAL_IP'])) {
-            $candidates[] = trim((string)$_SERVER['HTTP_X_REAL_IP']);
-        }
-        if (!empty($_SERVER['REMOTE_ADDR'])) {
-            $candidates[] = trim((string)$_SERVER['REMOTE_ADDR']);
-        }
+        $candidates[] = $remoteAddr;
 
         $resolved = '127.0.0.1';
         foreach ($candidates as $ip) {
