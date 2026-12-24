@@ -19,27 +19,25 @@ class RateLimiter
             $hash = hash('sha256', $scope . '|' . strtolower(trim($identifier)));
 
             $stmt = $pdo->prepare("
-                SELECT attempts, window_start, locked_until
+                SELECT attempts,
+                       EXTRACT(EPOCH FROM (locked_until - CURRENT_TIMESTAMP))::INTEGER AS lock_remaining,
+                       EXTRACT(EPOCH FROM (window_start + (:win || ' seconds')::INTERVAL - CURRENT_TIMESTAMP))::INTEGER AS window_remaining
                 FROM rate_limits
                 WHERE scope = :scope AND identifier_hash = :hash
                 LIMIT 1
             ");
-            $stmt->execute([':scope' => $scope, ':hash' => $hash]);
+            $stmt->execute([':scope' => $scope, ':hash' => $hash, ':win' => (string)$windowSeconds]);
             $row = $stmt->fetch();
 
             if (!$row) {
                 return ['allowed' => true, 'remaining' => 0];
             }
 
-            if ($row['locked_until'] !== null) {
-                $lockedUntil = strtotime((string)$row['locked_until']);
-                if ($lockedUntil > time()) {
-                    return ['allowed' => false, 'remaining' => $lockedUntil - time()];
-                }
+            if ($row['lock_remaining'] !== null && (int)$row['lock_remaining'] > 0) {
+                return ['allowed' => false, 'remaining' => (int)$row['lock_remaining']];
             }
 
-            $windowStart = strtotime((string)$row['window_start']);
-            if ((time() - $windowStart) > $windowSeconds) {
+            if ((int)$row['window_remaining'] <= 0) {
                 return ['allowed' => true, 'remaining' => 0];
             }
 

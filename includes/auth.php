@@ -106,7 +106,7 @@ class Auth {
         require_once __DIR__ . '/functions.php';
         $ip = \CapstoneNexus\Utils\Functions::getClientIp();
         $rlKey = $ip . '|' . strtolower(trim($email));
-        $rl = RateLimiter::check('login', $rlKey, 5, 60);
+        $rl = RateLimiter::check('login', $rlKey, 3, 90);
         if (!$rl['allowed']) {
             $remaining = (int)$rl['remaining'];
             return ['success' => false, 'error' => "Too many failed attempts. Please wait {$remaining} seconds before trying again."];
@@ -126,7 +126,7 @@ class Auth {
             $user = $stmt->fetch();
 
             if (!$user || !password_verify($password, $user['password_hash'])) {
-                RateLimiter::hit('login', $rlKey, 5, 60, 60);
+                RateLimiter::hit('login', $rlKey, 3, 90, 90);
                 return ['success' => false, 'error' => 'Invalid email address or password.'];
             }
 
@@ -176,7 +176,7 @@ class Auth {
         require_once __DIR__ . '/functions.php';
         $ip = \CapstoneNexus\Utils\Functions::getClientIp();
         $rlKey = $ip . '|' . strtolower(trim($email));
-        $rl = RateLimiter::check('login', $rlKey, 5, 60);
+        $rl = RateLimiter::check('login', $rlKey, 3, 90);
 
         if (!$rl['allowed']) {
             $remaining = (int)$rl['remaining'];
@@ -202,7 +202,7 @@ class Auth {
             $user = $stmt->fetch();
 
             if (!$user || !password_verify($password, $user['password_hash'])) {
-                RateLimiter::hit('login', $rlKey, 5, 60, 60);
+                RateLimiter::hit('login', $rlKey, 3, 90, 90);
                 return ['success' => false, 'error' => 'Invalid email address or password.'];
             }
 

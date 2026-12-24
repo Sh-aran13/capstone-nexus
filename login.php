@@ -786,7 +786,7 @@ function h(string $s): string { return htmlspecialchars($s, ENT_QUOTES, 'UTF-8')
     var alertEl = document.querySelector('.alert-error');
     if (alertEl) {
         var alertSpan = alertEl.querySelector('span');
-        var lockMatch = alertSpan && alertSpan.textContent.match(/Too many failed attempts\. Please wait (\d+) seconds before trying again\./);
+        var lockMatch = alertSpan && alertSpan.textContent.match(/Too many failed(?: login)? attempts\. Please wait (\d+) seconds before trying again\./);
         if (lockMatch) {
             var remaining = parseInt(lockMatch[1], 10);
             var lockTimer = setInterval(function () {
@@ -795,7 +795,7 @@ function h(string $s): string { return htmlspecialchars($s, ENT_QUOTES, 'UTF-8')
                     clearInterval(lockTimer);
                     alertEl.remove();
                 } else {
-                    alertSpan.textContent = 'Too many failed attempts. Please wait ' + remaining + ' seconds before trying again.';
+                    alertSpan.textContent = 'Too many failed login attempts. Please wait ' + remaining + ' seconds before trying again.';
                 }
             }, 1000);
         }
