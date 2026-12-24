@@ -140,7 +140,7 @@ flowchart LR
 
 | # | Module | Key Capabilities |
 |---|---|---|
-| **1** | **Authentication & RBAC** | Unified login with IP/email rate limiting (3 attempts / 1 min), bcrypt (cost 12) hashing, session regeneration on login, roll-number student registration. |
+| **1** | **Authentication & RBAC** | Unified login with IP/email rate limiting (3 attempts / 90 seconds), bcrypt (cost 12) hashing, session regeneration on login, roll-number student registration. |
 | **2** | **Academic Cycle & Departments** | Single active cycle enforcement, strict date chronology (`end_date > start_date`), configurable team bounds (e.g. 2–4 members), department & HOD cataloging. |
 | **3** | **Teams & Guide Allocation** | Unique team codes (`TM-YYYY-XXXXXX`), peer invitations via institutional roll numbers, duplicate membership prevention, faculty mentorship workload cap enforcement. |
 | **4** | **Proposal & Approval Workflow** | Problem statement, architecture, methodology & tech stack submission; iterative versioning (`v1`, `v2`, `v3`); coordinator decision engine with mandatory comments. |
@@ -260,6 +260,8 @@ f:/Capstone Nexus/
 │   ├── validation.php             # Server-side input validation & sanitization
 │   ├── functions.php              # Shared utilities, client IP resolution & project health
 │   ├── mailer.php                 # SMTP HTML mailer (OTP & password reset templates)
+│   ├── rate_limiter.php           # Centralized PostgreSQL-backed rate limiter
+│   ├── security_headers.php       # Centralized HTTP security headers & CSP
 │   ├── notifications.php          # In-app notification dispatcher
 │   ├── header.php                 # Responsive navigation shell & sign-out modal
 │   └── footer.php                 # Visibility-aware polling & toast engine
@@ -269,6 +271,7 @@ f:/Capstone Nexus/
 │   ├── audit_logs.php             # System audit trail, filters & clear-all confirmation modal
 │   ├── dashboard.php              # Institutional metrics & audits
 │   ├── departments.php            # Department cataloging & HOD assignments
+│   ├── mfa_management.php         # Admin & staff MFA enrollment and recovery management
 │   └── users.php                  # User directory, provisioning & status toggling
 │
 ├── coordinator/
@@ -437,7 +440,7 @@ php tests/security_test.php
 ```mermaid
 flowchart LR
     A["login.php (Email + Password)"] --> B{"Valid Credentials & Active?"}
-    B -- No --> C["Rate Limit (3 tries / 60s)"]
+    B -- No --> C["Rate Limit (3 tries / 90s)"]
     B -- Yes --> D{"Role == admin?"}
     D -- Yes --> E["admin/dashboard.php"]
     D -- No --> F["Generate 6-digit OTP (5m expiry)"]
